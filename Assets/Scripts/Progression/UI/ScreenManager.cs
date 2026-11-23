@@ -146,7 +146,8 @@ public class ScreenManager : MonoBehaviour
 
 
         if (rankText != null)
-        rankText.text = $"Rank: {seasonManager.PlayerRank} / {seasonManager.Teams.Count}";
+        rankText.text = $"Rank: {seasonManager.PlayerRank} / {seasonManager.Teams.Count}"
+            + (string.IsNullOrEmpty(seasonManager.PlayerLeagueRank) ? string.Empty : $" ({seasonManager.PlayerLeagueRank} League)");
 
     }
     public void OnSimulateNextWeek()
