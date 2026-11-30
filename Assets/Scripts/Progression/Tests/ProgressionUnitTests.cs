@@ -76,6 +76,8 @@ public static class ProgressionUnitTests
         Test_AwardSeasonRewards_PlacementXp(backend, progression);
         Test_SeasonPlacement_TiesShareTheBetterPlacement(backend, progression);
         Test_PlayerRank_MatchesTheRewardPlacement(progression);
+        Test_Ordinal_FormatsPlacements();
+        Test_BracketScreen_ShowsSharedRanksAndLiveRankLine(progression);
         Test_FinalWeek_AppliesLeagueRank(backend, progression);
         Test_LeagueRank_CarriesOverToANewSeason(backend, progression);
         Test_SeasonManager_ExposesLeagueRank(progression);
@@ -787,6 +789,84 @@ public static class ProgressionUnitTests
         finally
         {
             UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+
+    private static void Test_Ordinal_FormatsPlacements()
+    {
+        foreach (var (number, text) in new[]
+                 {
+                     (1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (8, "8th"),
+                     (11, "11th"), (12, "12th"), (13, "13th"), (21, "21st"), (111, "111th")
+                 })
+        {
+            AssertEqual(text, SeasonStandings.Ordinal(number), $"Ordinal: {number} is {text}");
+        }
+    }
+
+    // Drives the real BracketUI with a stand-in table and row. Found in Play Mode: the table
+    // numbered tied teams 1, 2 instead of sharing a rank, and the "you are currently ranked"
+    // line was fixed placeholder text ("5th") that never changed.
+    private static void Test_BracketScreen_ShowsSharedRanksAndLiveRankLine(ProgressionService progression)
+    {
+        var instanceSetter = typeof(SeasonManager).GetProperty("Instance").GetSetMethod(true);
+        var previousInstance = SeasonManager.Instance;
+
+        var managerGo = new GameObject("SeasonManager_BracketHarness");
+        var bracketGo = new GameObject("BracketUI_Harness");
+        var table = new GameObject("Table_Harness", typeof(RectTransform));
+        var rowTemplate = new GameObject("Row_Harness", typeof(RectTransform));
+        var infoGo = new GameObject("RankInfo_Harness", typeof(RectTransform));
+        try
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                var cell = new GameObject($"Cell{i}", typeof(RectTransform));
+                cell.transform.SetParent(rowTemplate.transform, false);
+                cell.AddComponent<TMPro.TextMeshProUGUI>();
+            }
+
+            var manager = managerGo.AddComponent<SeasonManager>();
+            instanceSetter.Invoke(null, new object[] { manager });
+            typeof(SeasonManager).GetField("progressionService", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(manager, progression);
+            var seasonField = typeof(SeasonManager).GetField("seasonData", BindingFlags.NonPublic | BindingFlags.Instance);
+
+            var info = infoGo.AddComponent<TMPro.TextMeshProUGUI>();
+            info.text = "You are currently ranked 5th";
+            var bracket = bracketGo.AddComponent<BracketUI>();
+            bracket.tableParent = table.transform;
+            bracket.rowPrefab = rowTemplate;
+            bracket.rankInfoText = info;
+
+            // Two level on 12, one on 10, two level on 6, the player last on 0.
+            seasonField.SetValue(manager, BuildSeasonWithPoints(12, 12, 10, 6, 6, 0));
+            bracket.RefreshBracket();
+
+            var ranks = table.transform.Cast<Transform>()
+                .Select(row => row.GetComponentsInChildren<TMPro.TextMeshProUGUI>()[0].text).ToList();
+            AssertEqual("1,1,3,4,4,6", string.Join(",", ranks), "Bracket: tied teams share a rank number in the table");
+            AssertEqual("You are currently ranked 6th", info.text, "Bracket: the rank line shows the player's real placement");
+
+            // Player level with the leader: the table, the line and the hub rank all say 1st.
+            // (Rows are removed here because the screen's Destroy is not allowed outside Play Mode.)
+            while (table.transform.childCount > 0)
+                UnityEngine.Object.DestroyImmediate(table.transform.GetChild(0).gameObject);
+            seasonField.SetValue(manager, BuildSeasonWithPoints(10, 6, 4, 10));
+            bracket.RefreshBracket();
+
+            var playerRow = table.transform.Cast<Transform>()
+                .Select(row => row.GetComponentsInChildren<TMPro.TextMeshProUGUI>())
+                .FirstOrDefault(cells => cells[1].text == "PlayerTeam");
+            AssertEqual("1", playerRow?[0].text, "Bracket: a player tied for the lead is numbered 1 in the table");
+            AssertEqual("You are currently ranked 1st", info.text, "Bracket: ... and the rank line says 1st");
+            AssertEqual(1, manager.PlayerRank, "Bracket: ... matching the hub rank used for the reward");
+        }
+        finally
+        {
+            instanceSetter.Invoke(null, new object[] { previousInstance });
+            foreach (var go in new[] { managerGo, bracketGo, table, rowTemplate, infoGo })
+                UnityEngine.Object.DestroyImmediate(go);
+            progression.ClearPlayerProgression(TestPlayerId);
         }
     }
 

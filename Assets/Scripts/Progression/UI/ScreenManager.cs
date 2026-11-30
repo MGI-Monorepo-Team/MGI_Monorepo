@@ -122,6 +122,8 @@ public class ScreenManager : MonoBehaviour
         bracketUI?.RefreshBracket();
     }
 
+    private const int LeagueLineFontSize = 18;
+
     public void UpdateHubDisplay()
     {
         if (seasonManager == null)
@@ -146,8 +148,13 @@ public class ScreenManager : MonoBehaviour
 
 
         if (rankText != null)
-        rankText.text = $"Rank: {seasonManager.PlayerRank} / {seasonManager.Teams.Count}"
-            + (string.IsNullOrEmpty(seasonManager.PlayerLeagueRank) ? string.Empty : $" ({seasonManager.PlayerLeagueRank} League)");
+        {
+            // The hub's rank box is one narrow row (200 x 50): on one line the league name
+            // wrapped three times over the XP text below it. A smaller second line fits.
+            string league = seasonManager.PlayerLeagueRank;
+            rankText.text = $"Rank: {seasonManager.PlayerRank} / {seasonManager.Teams.Count}"
+                + (string.IsNullOrEmpty(league) ? string.Empty : $"\n<size={LeagueLineFontSize}>{league} League</size>");
+        }
 
     }
     public void OnSimulateNextWeek()
