@@ -78,6 +78,7 @@ public static class ProgressionUnitTests
         Test_PlayerRank_MatchesTheRewardPlacement(progression);
         Test_Ordinal_FormatsPlacements();
         Test_BracketScreen_ShowsSharedRanksAndLiveRankLine(progression);
+        Test_HubRewardsLine_ShowsTheLiveTier(progression);
         Test_FinalWeek_AppliesLeagueRank(backend, progression);
         Test_LeagueRank_CarriesOverToANewSeason(backend, progression);
         Test_SeasonManager_ExposesLeagueRank(progression);
@@ -865,6 +866,66 @@ public static class ProgressionUnitTests
         {
             instanceSetter.Invoke(null, new object[] { previousInstance });
             foreach (var go in new[] { managerGo, bracketGo, table, rowTemplate, infoGo })
+                UnityEngine.Object.DestroyImmediate(go);
+            progression.ClearPlayerProgression(TestPlayerId);
+        }
+    }
+
+    // Uses the real Screen_Hub prefab, because ScreenManager finds the rewards line on it by name.
+    // Found in Play Mode: it was fixed text ("Bronze Tier (Next: Silver @ 1000)").
+    private static void Test_HubRewardsLine_ShowsTheLiveTier(ProgressionService progression)
+    {
+        var tiers = SortedTiers(progression);
+        var all = progression.GetAllTiers();
+        for (int i = 0; i < tiers.Count; i++)
+        {
+            var tier = tiers[i].Value;
+            string expected = i + 1 < tiers.Count
+                ? $"Progress Rewards: {tier.display_name} Tier (Next: {tiers[i + 1].Value.display_name} @ {tiers[i + 1].Value.min_xp})"
+                : $"Progress Rewards: {tier.display_name} Tier (highest tier reached)";
+            AssertEqual(expected, ScreenManager.DescribeTierProgress(all, tiers[i].Key), $"RewardsLine: text for {tiers[i].Key}");
+        }
+        Assert(ScreenManager.DescribeTierProgress(all, "not_a_tier") == null, "RewardsLine: an unknown tier gives no text");
+
+        const string prefabPath = "Assets/Prefabs/Progression/UI/Hub/Screen_Hub.prefab";
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+        Assert(prefab != null, "RewardsLine: the hub prefab loads");
+        if (prefab == null) return;
+
+        var hub = UnityEngine.Object.Instantiate(prefab);
+        var screensGo = new GameObject("ScreenManager_Harness");
+        var managerGo = new GameObject("SeasonManager_RewardsHarness");
+        try
+        {
+            var manager = managerGo.AddComponent<SeasonManager>();
+            ForceAwake(manager);
+            typeof(SeasonManager).GetField("progressionService", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(manager, progression);
+            typeof(SeasonManager).GetField("seasonData", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(manager, BuildSeasonWithPoints(10, 6));
+
+            var screens = screensGo.AddComponent<ScreenManager>();
+            screens.screenHub = hub;
+            typeof(ScreenManager).GetField("seasonManager", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(screens, manager);
+            // Go through the hub's real refresh (it needs its XP label), so the test also fails if
+            // the hub stops updating the line.
+            var xpLabel = new GameObject("XpLabel_Harness", typeof(RectTransform));
+            xpLabel.transform.SetParent(screensGo.transform, false);
+            screens.xpText = xpLabel.AddComponent<TMPro.TextMeshProUGUI>();
+
+            progression.ClearPlayerProgression(TestPlayerId);
+            progression.GetState(TestPlayerId, createIfMissing: true);
+            screens.UpdateHubDisplay();
+            Assert(screens.rewardsLineText != null, "RewardsLine: the line is found on the real hub prefab");
+            AssertEqual(ScreenManager.DescribeTierProgress(all, tiers[0].Key), screens.rewardsLineText?.text,
+                "RewardsLine: a new player sees the lowest tier and what comes next");
+
+            progression.AddXp(TestPlayerId, tiers[1].Value.min_xp, "unit_test", Guid.NewGuid().ToString());
+            screens.UpdateHubDisplay();
+            AssertEqual(ScreenManager.DescribeTierProgress(all, tiers[1].Key), screens.rewardsLineText?.text,
+                "RewardsLine: the line follows the player into the next tier");
+        }
+        finally
+        {
+            foreach (var go in new[] { hub, screensGo, managerGo })
                 UnityEngine.Object.DestroyImmediate(go);
             progression.ClearPlayerProgression(TestPlayerId);
         }
