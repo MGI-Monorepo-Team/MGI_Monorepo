@@ -63,6 +63,11 @@ public static class ProgressionUnitTests
         Test_TierLookup_HandlesFractionalXpAndXpBeyondLastTier(progression);
         Test_LoadingSave_ReconcilesStaleTier(progression);
 
+        Test_LeagueRankConfig_IsReadFromConfig(progression);
+        Test_LeagueRank_PromotionRelegationAndLadderLimits(progression);
+        Test_ApplySeasonPlacement_MovesRankOncePerSeason(progression);
+        Test_LeagueRank_SurvivesReloadAndOldSaves(progression);
+
         // CreateSeason runs first, matching real gameplay order: a season must be
         // created (which warms up LocalSeasonBackend's ProgressionService reference)
         // before any match simulation or season-end rewards can occur.
@@ -71,6 +76,12 @@ public static class ProgressionUnitTests
         Test_AwardSeasonRewards_PlacementXp(backend, progression);
         Test_SeasonPlacement_TiesShareTheBetterPlacement(backend, progression);
         Test_PlayerRank_MatchesTheRewardPlacement(progression);
+        Test_Ordinal_FormatsPlacements();
+        Test_BracketScreen_ShowsSharedRanksAndLiveRankLine(progression);
+        Test_HubRewardsLine_ShowsTheLiveTier(progression);
+        Test_FinalWeek_AppliesLeagueRank(backend, progression);
+        Test_LeagueRank_CarriesOverToANewSeason(backend, progression);
+        Test_SeasonManager_ExposesLeagueRank(progression);
         Test_SimulateWeek_AwardsMatchXpAndAdvancesWeek(backend, progression);
         Test_SimulateWeek_RejectsPastFinalWeek(backend);
 
@@ -383,19 +394,27 @@ public static class ProgressionUnitTests
 
     // Writes progression_state.json as an older build would have, and drops the cached state so
     // the next GetState reads it from disk.
-    private static void WriteStoredProgression(string playerId, float xp, string tier)
+    private static void WriteStoredProgression(string playerId, float xp, string tier, string leagueRank = null)
     {
         var progression = ProgressionService.Instance;
         progression.ClearPlayerProgression(playerId);
 
         string path = FilePathResolver.GetProgressionPath(playerId, "progression_state.json");
         Directory.CreateDirectory(Path.GetDirectoryName(path));
-        File.WriteAllText(path, new Newtonsoft.Json.Linq.JObject
+        var json = new Newtonsoft.Json.Linq.JObject
         {
             ["player_id"] = playerId,
             ["current_xp"] = xp,
             ["current_tier"] = tier
-        }.ToString());
+        };
+        if (leagueRank != null) json["league_rank"] = leagueRank;
+        File.WriteAllText(path, json.ToString());
+    }
+
+    private static string ReadStoredLeagueRank(string playerId)
+    {
+        string path = FilePathResolver.GetProgressionPath(playerId, "progression_state.json");
+        return Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path)).Value<string>("league_rank");
     }
 
     private static string ReadStoredTier(string playerId)
@@ -472,6 +491,215 @@ public static class ProgressionUnitTests
         }
 
         return season;
+    }
+
+    // ---------------- League rank ----------------
+
+    // League ranks come from progression.json (league_ranks): an ordered ladder plus how a season's
+    // placement moves a player along it. Nothing below hard-codes a rank name or a zone size.
+
+    private static void Test_LeagueRankConfig_IsReadFromConfig(ProgressionService progression)
+    {
+        var path = Path.Combine(Application.streamingAssetsPath, "Progression", "progression.json");
+        var raw = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path))["league_ranks"];
+        var config = progression.GetLeagueRankConfig();
+        Assert(config != null, "LeagueRankConfig: loaded from progression.json");
+        if (config == null) return;
+
+        var rawLadder = raw["ladder"].Select(r => r.Value<string>("key")).ToList();
+        Assert(config.ladder.Select(r => r.key).SequenceEqual(rawLadder), "LeagueRankConfig: the ladder keeps the configured order, lowest first");
+        Assert(config.ladder.Count >= 2, "LeagueRankConfig: there are at least two ranks to move between");
+        AssertEqual(raw.Value<int>("promote_top"), config.promote_top, "LeagueRankConfig: promote_top");
+        AssertEqual(raw.Value<int>("relegate_bottom"), config.relegate_bottom, "LeagueRankConfig: relegate_bottom");
+        Assert(config.ladder.All(r => !string.IsNullOrEmpty(r.display_name)), "LeagueRankConfig: every rank has a display name");
+
+        progression.ClearPlayerProgression(TestPlayerId);
+        progression.GetState(TestPlayerId, createIfMissing: true);
+        AssertEqual(config.LowestKey, progression.GetLeagueRank(TestPlayerId), "LeagueRankConfig: a new player starts on the lowest rank");
+        AssertEqual(config.ladder[0].display_name, progression.GetLeagueRankDisplayName(config.LowestKey), "LeagueRankConfig: display name lookup");
+        Assert(progression.GetLeagueRankDisplayName("not_a_rank") == null, "LeagueRankConfig: an unknown key has no display name");
+        progression.ClearPlayerProgression(TestPlayerId);
+    }
+
+    private static void Test_LeagueRank_PromotionRelegationAndLadderLimits(ProgressionService progression)
+    {
+        var config = progression.GetLeagueRankConfig();
+        if (config == null) { Assert(false, "LeagueRankZones: league rank config is available"); return; }
+
+        const int teams = 8; // a full league: 7 AI teams + the player
+        string lowest = config.ladder[0].key;
+        string middle = config.ladder[1].key;
+        string highest = config.ladder[config.ladder.Count - 1].key;
+
+        AssertEqual(middle, config.AfterSeason(lowest, 1, teams), "LeagueRankZones: winning the league promotes one rank");
+        AssertEqual(middle, config.AfterSeason(lowest, config.promote_top, teams), "LeagueRankZones: the last promotion place promotes");
+        AssertEqual(lowest, config.AfterSeason(middle, teams, teams), "LeagueRankZones: finishing last relegates one rank");
+        AssertEqual(lowest, config.AfterSeason(middle, teams - config.relegate_bottom + 1, teams), "LeagueRankZones: the highest relegation place relegates");
+
+        int safePlacement = config.promote_top + 1;
+        Assert(safePlacement <= teams - config.relegate_bottom, "LeagueRankZones: precondition - the config leaves a safe zone in an 8-team league");
+        AssertEqual(middle, config.AfterSeason(middle, safePlacement, teams), "LeagueRankZones: a mid-table finish keeps the rank");
+        AssertEqual(middle, config.AfterSeason(middle, teams - config.relegate_bottom, teams), "LeagueRankZones: the last safe place keeps the rank");
+
+        AssertEqual(highest, config.AfterSeason(highest, 1, teams), "LeagueRankZones: the top rank cannot be promoted past");
+        AssertEqual(lowest, config.AfterSeason(lowest, teams, teams), "LeagueRankZones: the bottom rank cannot be relegated below");
+        AssertEqual(middle, config.AfterSeason("not_a_rank", 1, teams), "LeagueRankZones: an unknown current rank is placed on the lowest, then moved");
+    }
+
+    private static void Test_ApplySeasonPlacement_MovesRankOncePerSeason(ProgressionService progression)
+    {
+        var config = progression.GetLeagueRankConfig();
+        if (config == null) { Assert(false, "ApplySeasonPlacement: league rank config is available"); return; }
+
+        progression.ClearPlayerProgression(TestPlayerId);
+        progression.GetState(TestPlayerId, createIfMissing: true);
+        const int teams = 8;
+
+        bool applied = progression.ApplySeasonPlacement(TestPlayerId, "season-1", 1, teams, out var change);
+        Assert(applied, "ApplySeasonPlacement: a finished season is applied");
+        AssertEqual(config.ladder[0].key, change?.from_rank, "ApplySeasonPlacement: the change records the rank it came from");
+        AssertEqual(config.ladder[1].key, change?.to_rank, "ApplySeasonPlacement: ... and the rank it went to");
+        AssertEqual(1, change?.placement ?? -1, "ApplySeasonPlacement: ... and the placement");
+        AssertEqual(config.ladder[1].key, progression.GetLeagueRank(TestPlayerId), "ApplySeasonPlacement: the player is promoted");
+
+        bool again = progression.ApplySeasonPlacement(TestPlayerId, "season-1", 1, teams, out var repeat);
+        Assert(!again && repeat == null, "ApplySeasonPlacement: the same season cannot be applied twice");
+        AssertEqual(config.ladder[1].key, progression.GetLeagueRank(TestPlayerId), "ApplySeasonPlacement: a repeated season leaves the rank alone");
+        AssertEqual(1, progression.GetState(TestPlayerId).league_rank_history.Count, "ApplySeasonPlacement: a repeated season adds no history");
+
+        progression.ApplySeasonPlacement(TestPlayerId, "season-2", 1, teams, out _);
+        string afterTwo = progression.GetLeagueRank(TestPlayerId);
+        AssertEqual(config.ladder[Math.Min(2, config.ladder.Count - 1)].key, afterTwo, "ApplySeasonPlacement: a second good season climbs again");
+
+        progression.ApplySeasonPlacement(TestPlayerId, "season-3", teams, teams, out var drop);
+        AssertEqual(afterTwo, drop?.from_rank, "ApplySeasonPlacement: a bad season starts from the current rank");
+        Assert(config.IndexOf(progression.GetLeagueRank(TestPlayerId)) == config.IndexOf(afterTwo) - 1, "ApplySeasonPlacement: finishing last relegates one rank");
+        AssertEqual(3, progression.GetState(TestPlayerId).league_rank_history.Count, "ApplySeasonPlacement: every applied season is in the history");
+
+        Assert(!progression.ApplySeasonPlacement(TestPlayerId, "", 1, teams, out _), "ApplySeasonPlacement: a season without an id is ignored");
+        Assert(!progression.ApplySeasonPlacement(TestPlayerId, "season-4", 0, teams, out _), "ApplySeasonPlacement: placement 0 is ignored");
+        Assert(!progression.ApplySeasonPlacement("", "season-4", 1, teams, out _), "ApplySeasonPlacement: an empty player id is ignored");
+        AssertEqual(3, progression.GetState(TestPlayerId).league_rank_history.Count, "ApplySeasonPlacement: ignored calls add no history");
+
+        progression.ClearPlayerProgression(TestPlayerId);
+    }
+
+    private static void Test_LeagueRank_SurvivesReloadAndOldSaves(ProgressionService progression)
+    {
+        var config = progression.GetLeagueRankConfig();
+        if (config == null) { Assert(false, "LeagueRankSaves: league rank config is available"); return; }
+
+        // Reload: the rank and its history are written to progression_state.json and read back.
+        progression.ClearPlayerProgression(TestPlayerId);
+        progression.GetState(TestPlayerId, createIfMissing: true);
+        progression.ApplySeasonPlacement(TestPlayerId, "season-1", 1, 8, out _);
+        string rankBefore = progression.GetLeagueRank(TestPlayerId);
+
+        var cacheField = typeof(ProgressionService).GetField("_progressionCache", BindingFlags.NonPublic | BindingFlags.Instance);
+        ((Dictionary<string, PlayerProgressionState>)cacheField.GetValue(progression)).Clear();
+
+        var reloaded = progression.GetState(TestPlayerId, createIfMissing: false);
+        AssertEqual(rankBefore, reloaded?.league_rank, "LeagueRankSaves: the rank is read back from disk");
+        AssertEqual(1, reloaded?.league_rank_history.Count ?? -1, "LeagueRankSaves: the history is read back from disk");
+        AssertEqual("season-1", reloaded?.league_rank_history[0].season_id, "LeagueRankSaves: ... with its season id");
+        AssertEqual(1, reloaded?.league_rank_history[0].placement ?? -1, "LeagueRankSaves: ... and its placement");
+
+        // The same season is still refused after the reload.
+        Assert(!progression.ApplySeasonPlacement(TestPlayerId, "season-1", 1, 8, out _), "LeagueRankSaves: a season applied before the reload cannot be applied again");
+
+        // A save from before league ranks existed has no league_rank: it is placed on the lowest rank
+        // and the file is rewritten with it.
+        WriteStoredProgression(TestPlayerId, 10, "rookie");
+        AssertEqual(config.LowestKey, progression.GetState(TestPlayerId, createIfMissing: false)?.league_rank, "LeagueRankSaves: a save without a rank is placed on the lowest rank");
+        AssertEqual(config.LowestKey, ReadStoredLeagueRank(TestPlayerId), "LeagueRankSaves: ... and the file is rewritten with it");
+
+        // A rank that is no longer on the ladder (the config changed) is treated the same way.
+        WriteStoredProgression(TestPlayerId, 10, "rookie", leagueRank: "retired_rank");
+        AssertEqual(config.LowestKey, progression.GetState(TestPlayerId, createIfMissing: false)?.league_rank, "LeagueRankSaves: a rank missing from the ladder is placed on the lowest rank");
+
+        progression.ClearPlayerProgression(TestPlayerId);
+    }
+
+    // The final week of a season applies the rank: a first-place finish is promoted (and still earns its XP),
+    // a last-place finish is relegated even though last place earns no XP.
+    private static void Test_FinalWeek_AppliesLeagueRank(LocalSeasonBackend backend, ProgressionService progression)
+    {
+        var config = progression.GetLeagueRankConfig();
+        if (config == null) { Assert(false, "FinalWeekRank: league rank config is available"); return; }
+
+        // Points 200 apart, so one random week cannot reorder the table. The player is the last row.
+        var winner = BuildSeasonWithPoints(0, 200, 400, 600, 800, 1000, 1200, 1400);
+        var loser = BuildSeasonWithPoints(1400, 1200, 1000, 800, 600, 400, 200, 0);
+
+        progression.ClearPlayerProgression(TestPlayerId);
+        winner.current_week = winner.total_weeks - 1;
+        backend.SimulateWeek(winner, s => { }, e => { });
+        AssertEqual(config.ladder[1].key, progression.GetLeagueRank(TestPlayerId), "FinalWeekRank: winning the league promotes the player");
+        AssertEqual(1, progression.GetState(TestPlayerId).xp_history.Count(e => e.source == "season_reward"), "FinalWeekRank: the winner also gets the season XP reward");
+        AssertEqual(winner.season_id, progression.GetState(TestPlayerId).league_rank_history.LastOrDefault()?.season_id, "FinalWeekRank: the history names the season");
+
+        backend.AwardSeasonRewards(winner, s => { }, e => { });
+        AssertEqual(1, progression.GetState(TestPlayerId).league_rank_history.Count, "FinalWeekRank: rewarding the same season again moves the rank no further");
+
+        loser.current_week = loser.total_weeks - 1;
+        backend.SimulateWeek(loser, s => { }, e => { });
+        AssertEqual(config.ladder[0].key, progression.GetLeagueRank(TestPlayerId), "FinalWeekRank: finishing last relegates the player");
+        AssertEqual(0, progression.GetState(TestPlayerId).xp_history.Count(e => e.source == "season_reward" && e.id.StartsWith(loser.season_id)),
+            "FinalWeekRank: last place earns no XP, but the relegation still applied");
+
+        progression.ClearPlayerProgression(TestPlayerId);
+    }
+
+    private static void Test_LeagueRank_CarriesOverToANewSeason(LocalSeasonBackend backend, ProgressionService progression)
+    {
+        var config = progression.GetLeagueRankConfig();
+        if (config == null) { Assert(false, "RankCarryOver: league rank config is available"); return; }
+
+        WithActivePlayer(CareerTestPlayerId, () =>
+        {
+            progression.ClearPlayerProgression(CareerTestPlayerId);
+            progression.GetState(CareerTestPlayerId, createIfMissing: true);
+            progression.ApplySeasonPlacement(CareerTestPlayerId, "earlier-season", 1, 8, out _);
+            string rank = progression.GetLeagueRank(CareerTestPlayerId);
+            Assert(rank != config.LowestKey, "RankCarryOver: setup - the player has moved off the lowest rank");
+
+            string error = null;
+            SeasonSaveData next = null;
+            backend.CreateSeason(new List<string> { "Jets", "Hawks" }, "MyTeam", s => next = s, e => error = e);
+            Assert(error == null && next != null, $"RankCarryOver: a new season is created ({error})");
+            AssertEqual(rank, progression.GetLeagueRank(CareerTestPlayerId), "RankCarryOver: the league rank survives a new season");
+            AssertEqual(1, progression.GetState(CareerTestPlayerId, createIfMissing: false).league_rank_history.Count, "RankCarryOver: so does its history");
+
+            progression.ClearPlayerProgression(CareerTestPlayerId);
+        });
+    }
+
+    private static void Test_SeasonManager_ExposesLeagueRank(ProgressionService progression)
+    {
+        var config = progression.GetLeagueRankConfig();
+        if (config == null) { Assert(false, "HubRank: league rank config is available"); return; }
+
+        var go = new GameObject("SeasonManager_TestHarness");
+        try
+        {
+            var manager = go.AddComponent<SeasonManager>();
+            ForceAwake(manager);
+            typeof(SeasonManager).GetField("progressionService", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(manager, progression);
+            typeof(SeasonManager).GetField("seasonData", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(manager, BuildSeasonWithPoints(10, 8, 6, 4));
+
+            progression.ClearPlayerProgression(TestPlayerId);
+            progression.GetState(TestPlayerId, createIfMissing: true);
+            AssertEqual(config.LowestKey, manager.PlayerLeagueRankKey, "HubRank: the hub reads the player's rank key");
+            AssertEqual(config.ladder[0].display_name, manager.PlayerLeagueRank, "HubRank: ... and its display name");
+
+            progression.ApplySeasonPlacement(TestPlayerId, "season-1", 1, 8, out _);
+            AssertEqual(config.ladder[1].display_name, manager.PlayerLeagueRank, "HubRank: the displayed rank follows a promotion");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+            progression.ClearPlayerProgression(TestPlayerId);
+        }
     }
 
     // ---------------- Tied standings ----------------
@@ -562,6 +790,144 @@ public static class ProgressionUnitTests
         finally
         {
             UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+
+    private static void Test_Ordinal_FormatsPlacements()
+    {
+        foreach (var (number, text) in new[]
+                 {
+                     (1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (8, "8th"),
+                     (11, "11th"), (12, "12th"), (13, "13th"), (21, "21st"), (111, "111th")
+                 })
+        {
+            AssertEqual(text, SeasonStandings.Ordinal(number), $"Ordinal: {number} is {text}");
+        }
+    }
+
+    // Drives the real BracketUI with a stand-in table and row. Found in Play Mode: the table
+    // numbered tied teams 1, 2 instead of sharing a rank, and the "you are currently ranked"
+    // line was fixed placeholder text ("5th") that never changed.
+    private static void Test_BracketScreen_ShowsSharedRanksAndLiveRankLine(ProgressionService progression)
+    {
+        var instanceSetter = typeof(SeasonManager).GetProperty("Instance").GetSetMethod(true);
+        var previousInstance = SeasonManager.Instance;
+
+        var managerGo = new GameObject("SeasonManager_BracketHarness");
+        var bracketGo = new GameObject("BracketUI_Harness");
+        var table = new GameObject("Table_Harness", typeof(RectTransform));
+        var rowTemplate = new GameObject("Row_Harness", typeof(RectTransform));
+        var infoGo = new GameObject("RankInfo_Harness", typeof(RectTransform));
+        try
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                var cell = new GameObject($"Cell{i}", typeof(RectTransform));
+                cell.transform.SetParent(rowTemplate.transform, false);
+                cell.AddComponent<TMPro.TextMeshProUGUI>();
+            }
+
+            var manager = managerGo.AddComponent<SeasonManager>();
+            instanceSetter.Invoke(null, new object[] { manager });
+            typeof(SeasonManager).GetField("progressionService", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(manager, progression);
+            var seasonField = typeof(SeasonManager).GetField("seasonData", BindingFlags.NonPublic | BindingFlags.Instance);
+
+            var info = infoGo.AddComponent<TMPro.TextMeshProUGUI>();
+            info.text = "You are currently ranked 5th";
+            var bracket = bracketGo.AddComponent<BracketUI>();
+            bracket.tableParent = table.transform;
+            bracket.rowPrefab = rowTemplate;
+            bracket.rankInfoText = info;
+
+            // Two level on 12, one on 10, two level on 6, the player last on 0.
+            seasonField.SetValue(manager, BuildSeasonWithPoints(12, 12, 10, 6, 6, 0));
+            bracket.RefreshBracket();
+
+            var ranks = table.transform.Cast<Transform>()
+                .Select(row => row.GetComponentsInChildren<TMPro.TextMeshProUGUI>()[0].text).ToList();
+            AssertEqual("1,1,3,4,4,6", string.Join(",", ranks), "Bracket: tied teams share a rank number in the table");
+            AssertEqual("You are currently ranked 6th", info.text, "Bracket: the rank line shows the player's real placement");
+
+            // Player level with the leader: the table, the line and the hub rank all say 1st.
+            // (Rows are removed here because the screen's Destroy is not allowed outside Play Mode.)
+            while (table.transform.childCount > 0)
+                UnityEngine.Object.DestroyImmediate(table.transform.GetChild(0).gameObject);
+            seasonField.SetValue(manager, BuildSeasonWithPoints(10, 6, 4, 10));
+            bracket.RefreshBracket();
+
+            var playerRow = table.transform.Cast<Transform>()
+                .Select(row => row.GetComponentsInChildren<TMPro.TextMeshProUGUI>())
+                .FirstOrDefault(cells => cells[1].text == "PlayerTeam");
+            AssertEqual("1", playerRow?[0].text, "Bracket: a player tied for the lead is numbered 1 in the table");
+            AssertEqual("You are currently ranked 1st", info.text, "Bracket: ... and the rank line says 1st");
+            AssertEqual(1, manager.PlayerRank, "Bracket: ... matching the hub rank used for the reward");
+        }
+        finally
+        {
+            instanceSetter.Invoke(null, new object[] { previousInstance });
+            foreach (var go in new[] { managerGo, bracketGo, table, rowTemplate, infoGo })
+                UnityEngine.Object.DestroyImmediate(go);
+            progression.ClearPlayerProgression(TestPlayerId);
+        }
+    }
+
+    // Uses the real Screen_Hub prefab, because ScreenManager finds the rewards line on it by name.
+    // Found in Play Mode: it was fixed text ("Bronze Tier (Next: Silver @ 1000)").
+    private static void Test_HubRewardsLine_ShowsTheLiveTier(ProgressionService progression)
+    {
+        var tiers = SortedTiers(progression);
+        var all = progression.GetAllTiers();
+        for (int i = 0; i < tiers.Count; i++)
+        {
+            var tier = tiers[i].Value;
+            string expected = i + 1 < tiers.Count
+                ? $"Progress Rewards: {tier.display_name} Tier (Next: {tiers[i + 1].Value.display_name} @ {tiers[i + 1].Value.min_xp})"
+                : $"Progress Rewards: {tier.display_name} Tier (highest tier reached)";
+            AssertEqual(expected, ScreenManager.DescribeTierProgress(all, tiers[i].Key), $"RewardsLine: text for {tiers[i].Key}");
+        }
+        Assert(ScreenManager.DescribeTierProgress(all, "not_a_tier") == null, "RewardsLine: an unknown tier gives no text");
+
+        const string prefabPath = "Assets/Prefabs/Progression/UI/Hub/Screen_Hub.prefab";
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+        Assert(prefab != null, "RewardsLine: the hub prefab loads");
+        if (prefab == null) return;
+
+        var hub = UnityEngine.Object.Instantiate(prefab);
+        var screensGo = new GameObject("ScreenManager_Harness");
+        var managerGo = new GameObject("SeasonManager_RewardsHarness");
+        try
+        {
+            var manager = managerGo.AddComponent<SeasonManager>();
+            ForceAwake(manager);
+            typeof(SeasonManager).GetField("progressionService", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(manager, progression);
+            typeof(SeasonManager).GetField("seasonData", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(manager, BuildSeasonWithPoints(10, 6));
+
+            var screens = screensGo.AddComponent<ScreenManager>();
+            screens.screenHub = hub;
+            typeof(ScreenManager).GetField("seasonManager", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(screens, manager);
+            // Go through the hub's real refresh (it needs its XP label), so the test also fails if
+            // the hub stops updating the line.
+            var xpLabel = new GameObject("XpLabel_Harness", typeof(RectTransform));
+            xpLabel.transform.SetParent(screensGo.transform, false);
+            screens.xpText = xpLabel.AddComponent<TMPro.TextMeshProUGUI>();
+
+            progression.ClearPlayerProgression(TestPlayerId);
+            progression.GetState(TestPlayerId, createIfMissing: true);
+            screens.UpdateHubDisplay();
+            Assert(screens.rewardsLineText != null, "RewardsLine: the line is found on the real hub prefab");
+            AssertEqual(ScreenManager.DescribeTierProgress(all, tiers[0].Key), screens.rewardsLineText?.text,
+                "RewardsLine: a new player sees the lowest tier and what comes next");
+
+            progression.AddXp(TestPlayerId, tiers[1].Value.min_xp, "unit_test", Guid.NewGuid().ToString());
+            screens.UpdateHubDisplay();
+            AssertEqual(ScreenManager.DescribeTierProgress(all, tiers[1].Key), screens.rewardsLineText?.text,
+                "RewardsLine: the line follows the player into the next tier");
+        }
+        finally
+        {
+            foreach (var go in new[] { hub, screensGo, managerGo })
+                UnityEngine.Object.DestroyImmediate(go);
+            progression.ClearPlayerProgression(TestPlayerId);
         }
     }
 

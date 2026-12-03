@@ -349,12 +349,23 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
             // Same ranking the hub displays. Teams tied on points and wins share the better
             // placement, so a tie is never decided by the order teams are stored in.
             int placement = SeasonStandings.PlacementOf(seasonData.teams, playerTeam);
+
+            // League rank first: unlike the XP reward it also applies below 3rd place (a bottom
+            // finish is relegated). Counted once per season, so a repeat call changes nothing.
+            int teamCount = seasonData.teams.Count(t => t != null);
+            string rankMessage = string.Empty;
+            if (progression.ApplySeasonPlacement(playerTeam.player_id, seasonData.season_id, placement, teamCount, out var rankChange)
+                && rankChange.from_rank != rankChange.to_rank)
+            {
+                rankMessage = $"; league rank {rankChange.from_rank} -> {rankChange.to_rank}";
+            }
+
             int xpReward = rules.SeasonRewardForPlacement(placement);
             if (xpReward <= 0)
             {
                 // No reward for 4th place or lower
-                Debug.Log($"[LocalSeasonBackend] Player team finished {placement}th - no season reward");
-                onSuccess?.Invoke("No reward for this placement");
+                Debug.Log($"[LocalSeasonBackend] Player team finished {placement}th - no season reward{rankMessage}");
+                onSuccess?.Invoke("No reward for this placement" + rankMessage);
                 return;
             }
 
@@ -366,7 +377,7 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
                 $"{seasonData.season_id}:season_reward");
             SaveProgressionDataToJson(playerTeam.player_id);
             Debug.Log($"[LocalSeasonBackend] Season reward awarded: {xpReward} XP for {placement} place finish");
-            onSuccess?.Invoke($"Awarded {xpReward} XP for {placement} place finish");
+            onSuccess?.Invoke($"Awarded {xpReward} XP for {placement} place finish{rankMessage}");
         }
         catch (Exception ex)
         {

@@ -101,6 +101,22 @@ public class SeasonManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// The player's career league rank key (for example "silver"), carried across seasons
+    /// and moved by season-end promotion and relegation. Null if league ranks are unavailable.
+    /// </summary>
+    public string PlayerLeagueRankKey
+    {
+        get
+        {
+            var playerId = PlayerTeam?.player_id;
+            return string.IsNullOrEmpty(playerId) ? null : progressionService?.GetLeagueRank(playerId);
+        }
+    }
+
+    /// <summary>Display name of the league rank (for example "Silver"); empty if unavailable.</summary>
+    public string PlayerLeagueRank => progressionService?.GetLeagueRankDisplayName(PlayerLeagueRankKey) ?? string.Empty;
+
     public string PlayerTier
     {
         get

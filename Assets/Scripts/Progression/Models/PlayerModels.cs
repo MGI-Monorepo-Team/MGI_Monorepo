@@ -70,12 +70,78 @@ public class XpRewardRules
     }
 }
 
+/// <summary>
+/// League ranks, from progression.json's league_ranks: an ordered ladder (lowest first) plus
+/// how a season's final placement moves a player along it.
+/// </summary>
+public class LeagueRankConfig
+{
+    public class Rank
+    {
+        public string key;
+        public string display_name;
+    }
+
+    public List<Rank> ladder = new List<Rank>();
+
+    /// <summary>Finishing at or above this placement (1 = first) promotes one rank.</summary>
+    public int promote_top;
+
+    /// <summary>Finishing in this many places from the bottom of the table relegates one rank.</summary>
+    public int relegate_bottom;
+
+    public string LowestKey => ladder.Count > 0 ? ladder[0].key : null;
+
+    public int IndexOf(string key) => ladder.FindIndex(r => r.key == key);
+
+    public string DisplayName(string key)
+    {
+        int index = IndexOf(key);
+        return index >= 0 ? ladder[index].display_name : null;
+    }
+
+    /// <summary>
+    /// Rank after a season finishing in <paramref name="placement"/> of <paramref name="teamCount"/>
+    /// teams, never leaving the ladder. Promotion is checked first, so in a table too small for
+    /// both zones a top finisher is promoted rather than relegated.
+    /// </summary>
+    public string AfterSeason(string currentKey, int placement, int teamCount)
+    {
+        int index = Math.Max(0, IndexOf(currentKey));
+        if (placement <= promote_top)
+            index++;
+        else if (placement > teamCount - relegate_bottom)
+            index--;
+
+        return ladder[Math.Max(0, Math.Min(ladder.Count - 1, index))].key;
+    }
+}
+
+/// <summary>One season's promotion or relegation result, kept so a season is only ever applied once.</summary>
+[System.Serializable]
+public class LeagueRankChange
+{
+    public string season_id;
+    public int placement;
+    public int team_count;
+    public string from_rank;
+    public string to_rank;
+    public string timestamp;
+}
+
 [System.Serializable]
 public class PlayerProgressionState
 {
     public string player_id;
     public float current_xp;
     public string current_tier;
+
+    // Career league rank (a key of league_ranks.ladder in progression.json). Empty until the
+    // config is available to place a new player on the lowest rank; saves from before league
+    // ranks existed load with it empty and are placed the same way.
+    public string league_rank;
+    public List<LeagueRankChange> league_rank_history;
+
     public List<XpHistoryEntry> xp_history;
 
     public PlayerProgressionState(string playerId)
@@ -83,6 +149,8 @@ public class PlayerProgressionState
         player_id = playerId;
         current_xp = 0;
         current_tier = "rookie";
+        league_rank = string.Empty;
+        league_rank_history = new List<LeagueRankChange>();
         xp_history = new List<XpHistoryEntry>();
     }
 }

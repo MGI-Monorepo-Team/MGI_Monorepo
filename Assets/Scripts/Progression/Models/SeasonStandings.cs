@@ -29,6 +29,23 @@ public static class SeasonStandings
         return found ? teamsAhead + 1 : 0;
     }
 
+    /// <summary>A placement as text: 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th ... 21st.</summary>
+    public static string Ordinal(int placement)
+    {
+        int lastTwo = placement % 100;
+        string suffix = "th";
+        if (lastTwo < 11 || lastTwo > 13)
+        {
+            switch (placement % 10)
+            {
+                case 1: suffix = "st"; break;
+                case 2: suffix = "nd"; break;
+                case 3: suffix = "rd"; break;
+            }
+        }
+        return placement + suffix;
+    }
+
     private static bool IsAhead(TeamSaveData a, TeamSaveData b)
     {
         int aPoints = a.stats?.points ?? 0;

@@ -33,6 +33,16 @@
       "unlock_features": ["legendary_training", "mentorship_program"]
     }
   },
+  "league_ranks": {
+    "promote_top": 2,
+    "relegate_bottom": 2,
+    "ladder": [
+      { "key": "bronze", "display_name": "Bronze" },
+      { "key": "silver", "display_name": "Silver" },
+      { "key": "gold", "display_name": "Gold" },
+      { "key": "platinum", "display_name": "Platinum" }
+    ]
+  },
   "milestone_tracking": {
     "prototype_phase": "completed",
     "core_engine": "completed",

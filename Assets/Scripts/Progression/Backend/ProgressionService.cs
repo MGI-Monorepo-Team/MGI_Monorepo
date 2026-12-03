@@ -83,7 +83,9 @@ public class ProgressionService : MonoBehaviour
             // under different thresholds (or edited by hand) can disagree with its own XP.
             // Reconcile it now, and write the fix back: Facilities reads the tier straight
             // from progression_state.json for its upgrade gate.
-            if (ReconcileStoredTier(state))
+            bool corrected = ReconcileStoredTier(state);
+            corrected |= ReconcileLeagueRank(state);
+            if (corrected)
             {
                 SaveProgressionStateToDisk(state);
             }
@@ -96,6 +98,7 @@ public class ProgressionService : MonoBehaviour
         if (createIfMissing)
         {
             state = new PlayerProgressionState(playerId);
+            ReconcileLeagueRank(state);
             _progressionCache[playerId] = state;
             SaveProgressionStateToDisk(state);
             return state;
@@ -258,6 +261,93 @@ public class ProgressionService : MonoBehaviour
 
    
     /// <summary>
+    /// League rank ladder and promotion/relegation rules from progression.json.
+    /// Null if the config is missing or invalid - then no league rank is tracked.
+    /// </summary>
+    public LeagueRankConfig GetLeagueRankConfig()
+    {
+        return _progressionConfig?.LeagueRanks;
+    }
+
+    /// <summary>The player's career league rank key, or null while league ranks are unavailable.</summary>
+    public string GetLeagueRank(string playerId)
+    {
+        var config = GetLeagueRankConfig();
+        if (config == null || string.IsNullOrEmpty(playerId)) return null;
+
+        var state = GetState(playerId, createIfMissing: false);
+        return string.IsNullOrEmpty(state?.league_rank) ? config.LowestKey : state.league_rank;
+    }
+
+    /// <summary>Display name for a league rank key (for example "Silver"), or null if unknown.</summary>
+    public string GetLeagueRankDisplayName(string rankKey)
+    {
+        return GetLeagueRankConfig()?.DisplayName(rankKey);
+    }
+
+    /// <summary>
+    /// Applies a finished season to the player's career league rank: a top finish moves them up
+    /// one rank, a bottom finish down one, anything in between keeps it (see
+    /// LeagueRankConfig.AfterSeason). Each season counts once - the result is recorded in
+    /// league_rank_history, so repeating the call for the same season changes nothing and
+    /// returns false. Returns true only when this call applied the season.
+    /// </summary>
+    public bool ApplySeasonPlacement(string playerId, string seasonId, int placement, int teamCount, out LeagueRankChange change)
+    {
+        change = null;
+
+        var config = GetLeagueRankConfig();
+        if (config == null || string.IsNullOrEmpty(playerId) || string.IsNullOrEmpty(seasonId) || placement < 1 || teamCount < 1)
+        {
+            return false;
+        }
+
+        var state = GetState(playerId, createIfMissing: true);
+        if (state == null) return false;
+
+        if (state.league_rank_history.Exists(c => c.season_id == seasonId))
+        {
+            Debug.Log($"[ProgressionService] League rank for season {seasonId} was already applied to {playerId}.");
+            return false;
+        }
+
+        ReconcileLeagueRank(state);
+        string from = state.league_rank;
+        string to = config.AfterSeason(from, placement, teamCount);
+
+        change = new LeagueRankChange
+        {
+            season_id = seasonId,
+            placement = placement,
+            team_count = teamCount,
+            from_rank = from,
+            to_rank = to,
+            timestamp = DateTime.UtcNow.ToString("o")
+        };
+        state.league_rank_history.Add(change);
+        state.league_rank = to;
+        SaveProgressionStateToDisk(state);
+
+        Debug.Log($"[ProgressionService] {playerId} finished {placement} of {teamCount}: league rank {from} -> {to}.");
+        return true;
+    }
+
+    /// <summary>
+    /// Puts a player whose league rank is empty (new player, or a save from before league ranks)
+    /// or no longer on the ladder (config changed) on the lowest rank. Returns true if it changed.
+    /// Does nothing while the config is unavailable.
+    /// </summary>
+    private bool ReconcileLeagueRank(PlayerProgressionState state)
+    {
+        var config = GetLeagueRankConfig();
+        if (config == null || config.ladder.Count == 0) return false;
+        if (config.IndexOf(state.league_rank) >= 0) return false;
+
+        state.league_rank = config.LowestKey;
+        return true;
+    }
+
+    /// <summary>
     /// Sets state.current_tier to the tier its XP earns under the current config. Returns true
     /// if it changed. Does nothing while the config is not loaded (CalculateTierForXp would
     /// answer "rookie" and wrongly demote everyone).
@@ -309,6 +399,24 @@ public class ProgressionService : MonoBehaviour
                 var json = JSONNode.Parse(File.ReadAllText(statePath));
                 state.current_xp = json["current_xp"].AsFloat;
                 state.current_tier = json["current_tier"].Value;
+                state.league_rank = json["league_rank"].Value;
+
+                if (json.HasKey("league_rank_history") && json["league_rank_history"].IsArray)
+                {
+                    foreach (var item in json["league_rank_history"].AsArray)
+                    {
+                        var node = item.Value;
+                        state.league_rank_history.Add(new LeagueRankChange
+                        {
+                            season_id = node["season_id"].Value,
+                            placement = node["placement"].AsInt,
+                            team_count = node["team_count"].AsInt,
+                            from_rank = node["from_rank"].Value,
+                            to_rank = node["to_rank"].Value,
+                            timestamp = node["timestamp"].Value
+                        });
+                    }
+                }
             }
 
             // Load XP history for this player only (jsonl may contain legacy mixed entries)
@@ -336,6 +444,21 @@ public class ProgressionService : MonoBehaviour
             json["player_id"] = state.player_id;
             json["current_xp"] = XpFormat.ToStorage(state.current_xp);
             json["current_tier"] = state.current_tier;
+            json["league_rank"] = state.league_rank ?? string.Empty;
+
+            var rankHistory = new JSONArray();
+            foreach (var change in state.league_rank_history)
+            {
+                var rankEntry = new JSONObject();
+                rankEntry["season_id"] = change.season_id;
+                rankEntry["placement"].AsInt = change.placement;
+                rankEntry["team_count"].AsInt = change.team_count;
+                rankEntry["from_rank"] = change.from_rank;
+                rankEntry["to_rank"] = change.to_rank;
+                rankEntry["timestamp"] = change.timestamp;
+                rankHistory.Add(rankEntry);
+            }
+            json["league_rank_history"] = rankHistory;
             File.WriteAllText(statePath, json.ToString(2));
 
             // Append NEW XP history entries to JSONL (one entry per line)
@@ -418,6 +541,8 @@ public class ProgressionService : MonoBehaviour
             {
                 state.current_xp = 0;
                 state.current_tier = "rookie"; // reset to starting tier
+                state.league_rank = _progressionConfig?.LeagueRanks?.LowestKey ?? string.Empty;
+                state.league_rank_history.Clear();
                 state.xp_history.Clear();
 
                 // Save the cleared state to disk
@@ -515,9 +640,13 @@ public class ProgressionService : MonoBehaviour
         // "no XP can be awarded" rather than guessing amounts.
         public XpRewardRules RewardRules { get; private set; }
 
+        // Null when league_ranks is missing or invalid; league rank is then simply not tracked.
+        public LeagueRankConfig LeagueRanks { get; private set; }
+
         public ProgressionConfig(JSONNode configJson)
         {
             RewardRules = ParseRewardRules(configJson["xp_reward_rules"]);
+            LeagueRanks = ParseLeagueRanks(configJson["league_ranks"]);
 
             // Parse tier_progression section
             var tiersNode = configJson["tier_progression"];
@@ -556,6 +685,41 @@ public class ProgressionService : MonoBehaviour
             {
                 ordered[i].max_xp = i + 1 < ordered.Count ? ordered[i + 1].min_xp - 1 : TierData.OpenEnded;
             }
+        }
+
+        private static LeagueRankConfig ParseLeagueRanks(JSONNode node)
+        {
+            if (node == null || node.IsNull || !node.IsObject || !node.HasKey("ladder") || !node["ladder"].IsArray)
+            {
+                Debug.LogError("[ProgressionService] progression.json has no league_ranks.ladder; league rank will not be tracked.");
+                return null;
+            }
+
+            var config = new LeagueRankConfig();
+            foreach (var item in node["ladder"].AsArray)
+            {
+                var rank = item.Value;
+                string key = rank["key"].Value;
+                if (string.IsNullOrEmpty(key) || config.IndexOf(key) >= 0)
+                {
+                    Debug.LogError($"[ProgressionService] progression.json league_ranks.ladder has a missing or duplicate key '{key}'; league rank will not be tracked.");
+                    return null;
+                }
+
+                string displayName = rank["display_name"].Value;
+                config.ladder.Add(new LeagueRankConfig.Rank { key = key, display_name = string.IsNullOrEmpty(displayName) ? key : displayName });
+            }
+
+            if (config.ladder.Count == 0)
+            {
+                Debug.LogError("[ProgressionService] progression.json league_ranks.ladder is empty; league rank will not be tracked.");
+                return null;
+            }
+
+            bool ok = true;
+            ok &= TryRead(node, "promote_top", "league_ranks.promote_top", out config.promote_top);
+            ok &= TryRead(node, "relegate_bottom", "league_ranks.relegate_bottom", out config.relegate_bottom);
+            return ok ? config : null;
         }
 
         private static XpRewardRules ParseRewardRules(JSONNode node)
