@@ -52,7 +52,7 @@ Brief for Claude Code. Checked against the repo on Dec 3 2026. Every task here c
 **Do.** When `runs > 1`, plot the mean line with a p10 to p90 band in `gos/report.py`. Print the run count on each panel. Stamp seed, model, and the git commit (`git rev-parse --short HEAD`, or "unknown") on the report and in `run_info.json`.
 **Done when.** `report.png` shows bands for multi run output and `run_info.json` has a `commit` field.
 
-### 7. AI teams can improve (setting, off by default)
+### 7. AI teams can improve (DONE. Default changed on purpose in 6473700 to same_policy, rate 0.1, ai_tiers [2]. Do not revert. The phase 1 setup is ai_growth=none with ai_tiers [1,2,3,4,5])
 **Problem.** AI rosters are random at the start and never change, so the player's win rate climbing is partly built in.
 **Do.** Add `ai_growth` to settings with `"none"` (default, current behavior) and `"same_policy"` where AI teams earn and spend under the same rules as the player. Use the AI stream from task 1.
 **Done when.** With `ai_growth="none"` output is unchanged. With `"same_policy"` a test shows average AI strength rises over seasons.
