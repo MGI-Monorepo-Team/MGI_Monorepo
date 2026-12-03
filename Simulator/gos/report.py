@@ -148,7 +148,7 @@ def build(datasets, out_path, show=False):
     a.set_title(f"3. Strength vs wins ({d['label']}, each dot a team-season) {runs_note([d])}", loc="left", fontweight="bold")
 
     # 4 to 6 journey panels
-    def journey_panel(a, key_fn, title, ylabel, hlines=()):
+    def journey_panel(a, key_fn, title, ylabel, hlines=(), log=False):
         for d, c in zip(datasets, colors):
             j = d["player_journey"]
             if not j:
@@ -163,6 +163,8 @@ def build(datasets, out_path, show=False):
             weeks = d["weeks"]
             for sx in range(weeks, len(xs) + 1, weeks):
                 a.axvline(sx + 0.5, color="#EEEEEE", lw=0.8, zorder=0)
+        if log:  # XP runs into the thousands while the tier lines sit at 50 to 150
+            a.set_yscale("log")
         for yv, lab in hlines:
             a.axhline(yv, ls="--", color=GREY, lw=1)
             a.text(1, yv, f" {lab}", color=GREY, fontsize=8, va="bottom")
@@ -172,8 +174,8 @@ def build(datasets, out_path, show=False):
 
     journey_panel(ax[3], lambda r: r["weight_room"] + r["film_room"] + r["rehab_center"],
                   "4. Facility levels owned by the player (of 15)", "Levels", [(15, "all maxed")])
-    journey_panel(ax[4], lambda r: r["total_xp"], "5. Player XP vs tier thresholds", "Total XP",
-                  [(floor, name) for name, floor in TIERS if floor > 0])
+    journey_panel(ax[4], lambda r: r["total_xp"], "5. Player XP vs tier thresholds", "Total XP (log scale)",
+                  [(floor, name) for name, floor in TIERS if floor > 0], log=True)
     journey_panel(ax[5], lambda r: r["wallet"], "6. Player wallet after upgrades", "Coins")
 
     # 7 margins
