@@ -111,13 +111,13 @@ CONFIG = {
     # Starter setup from Jashwant 
     "player_start_roster_tier": 2,    
     "player_start_coaches": {"O": "Aldo Donelli", "D": "Ed Khayat", "ST": "Aaron Kromer"},
-    "ai_tiers": [1, 2, 3, 4, 5],       
+    "ai_tiers": [2],  # AI rosters start at the player's starter tier; [1, 2, 3, 4, 5] was the phase 1 default
     # "none": AI rosters stay as dealt. "same_policy": AI teams earn and spend like the player.
     # "catch_up": same_policy, and an AI team more than ai_catch_up_gap strength points behind the
     # player earns ai_catch_up_boost times the coins. ai_growth_rate scales all AI coins (not XP)
     # under same_policy and catch_up.
-    "ai_growth": "none",
-    "ai_growth_rate": 1.0,
+    "ai_growth": "same_policy",  # chosen setup (Dec 2026); "none" was the phase 1 default
+    "ai_growth_rate": 0.1,
     "ai_catch_up_gap": 10.0,
     "ai_catch_up_boost": 2.0,
 }

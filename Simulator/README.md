@@ -36,12 +36,27 @@ Models 0.2 (legacy `coach.json` salary-linked bonus) and 0.3 (coach model
 without team growth) were retired in phase 2. Their old output folders and
 reports are kept as history, but they can no longer be rerun from this code.
 
-AI teams keep the roster they are dealt by default. `--set ai_growth=same_policy`
-lets every AI team earn and spend under the same rules as the player (packs,
-coaches, Facilities, season rewards), using its own random stream.
-`ai_growth=catch_up` does the same, but an AI team more than `ai_catch_up_gap`
-strength points behind the player earns `ai_catch_up_boost` times the coins.
-`ai_growth_rate` (default 1.0) scales all AI coins in both modes.
+AI teams grow by default. Every AI team starts at tier 2 like the player
+(`ai_tiers=[2]`) and earns and spends under the same rules as the player (packs,
+coaches, Facilities, season rewards) at a tenth of the coins
+(`ai_growth=same_policy`, `ai_growth_rate=0.1`), using its own random stream.
+Over 20 runs the player's win rate holds between about 60% and 75% across 15
+seasons, instead of climbing to 98% against static AI.
+
+Other AI settings, all through `--set`:
+
+- `ai_growth=none` keeps AI rosters as dealt. With `ai_tiers=[1,2,3,4,5]` this is
+  the phase 1 default (random tiers 1 to 5, static AI), and a test pins it.
+- `ai_growth=catch_up` is `same_policy`, but an AI team more than
+  `ai_catch_up_gap` (10) strength points behind the player earns
+  `ai_catch_up_boost` (2) times the coins.
+- `ai_growth_rate` scales all AI coins under `same_policy` and `catch_up`.
+
+```bash
+python3 -m gos --runs 100 --seasons 15 --no-json --out out_default
+python3 -m gos --runs 100 --seasons 15 --no-json --set ai_growth=none --set "ai_tiers=[1,2,3,4,5]" --out out_phase1_ai
+python3 -m gos.report out_default --compare out_phase1_ai
+```
 
 For big batches, `--no-rows` skips the game, season and journey rows and writes
 only `season_aggregates.csv` (mean, p10 and p90 per season of the player's win

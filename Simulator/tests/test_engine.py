@@ -40,11 +40,12 @@ def test_same_seed_gives_identical_output():
 def test_coin_rewards_do_not_shift_match_results():
     """Each job has its own random stream: more coins buys different packs, but the match
     draws stay put. Week 1 of each run (before any spending) is identical, and so is every
-    game the player is not in. Later player games may differ: a stronger team is a real effect."""
+    game the player is not in. Later player games may differ: a stronger team is a real effect.
+    AI growth is off here: with it on, AI teams earn coins too, which is also a real effect."""
     player = engine.CONFIG["player_team"].lower()
 
     def results(overrides=None):
-        games, _, _ = engine.run(2, 3, seed=11, model="0.4", overrides=overrides)
+        games, _, _ = engine.run(2, 3, seed=11, model="0.4", overrides={"ai_growth": "none", **(overrides or {})})
         return [(g["match_id"], g["team_id"], g["result"], g["points_for"]) for g in games
                 if (g["season_id"].endswith("S01") and g["week"] == 1) or player not in (g["team_id"], g["opponent_id"])]
 
@@ -247,16 +248,36 @@ def _ai_strength(seasons, season):
     return sum(rows) / len(rows)
 
 
-def test_ai_growth_none_is_the_default():
-    assert engine.CONFIG["ai_growth"] == "none"
-    assert engine.run(2, 2, seed=7, overrides={"ai_growth": "none"}) == engine.run(2, 2, seed=7)
+def test_default_ai_setup_is_same_policy_at_a_tenth_from_tier_2():
+    assert (engine.CONFIG["ai_growth"], engine.CONFIG["ai_growth_rate"], engine.CONFIG["ai_tiers"]) == ("same_policy", 0.1, [2])
+    assert engine.run(2, 2, seed=7) == engine.run(2, 2, seed=7, overrides={
+        "ai_growth": "same_policy", "ai_growth_rate": 0.1, "ai_tiers": [2]})
+
+
+PHASE_1_AI = {"ai_growth": "none", "ai_tiers": [1, 2, 3, 4, 5]}
+
+
+def _outcome_hash(overrides):
+    """Hash of what a run decides: results, scores, strengths, placements, XP, wallets, purchases."""
+    import hashlib, json
+    games, seasons, journey = engine.run(2, 2, seed=7, overrides=overrides)
+    key = ([(g["match_id"], g["team_id"], g["result"], g["points_for"], g["points_against"], g["team_strength"]) for g in games],
+           [(r["season_id"], r["team_id"], r["placement"], r["team_strength"]) for r in seasons],
+           [(r["season_id"], r["week"], r["total_xp"], r["wallet"], r["upgrades_bought"]) for r in journey])
+    return hashlib.sha256(json.dumps(key).encode()).hexdigest()
+
+
+def test_phase_1_ai_setup_still_reproduces_the_old_default():
+    """The default before the AI setup change (static AI, random tiers 1 to 5), pinned from
+    commit b14550c. If this fails, the old behaviour changed, not just the default."""
+    assert _outcome_hash(PHASE_1_AI) == "4f044312d26663257fab1fdf4894969c9295d00ba0dcbd971af97fb7da319f45"
 
 
 def test_ai_growth_same_policy_raises_ai_strength():
     _, seasons, _ = engine.run(4, 5, seed=7, overrides={"ai_growth": "same_policy"})
     assert validate_batch(*engine.run(2, 2, seed=7, overrides={"ai_growth": "same_policy"}), weeks_per_season=WEEKS) == []
     assert _ai_strength(seasons, 5) > _ai_strength(seasons, 1)
-    _, static, _ = engine.run(4, 5, seed=7)
+    _, static, _ = engine.run(4, 5, seed=7, overrides={"ai_growth": "none"})
     assert _ai_strength(static, 5) == pytest.approx(_ai_strength(static, 1))
 
 
@@ -278,17 +299,16 @@ def test_roster_collection_keeps_the_dealt_tiers():
 
 # ---------------------------------------------------------------- AI growth rate and catch_up
 def test_new_ai_settings_at_their_defaults_change_nothing():
-    defaults = {"ai_growth_rate": 1.0, "ai_catch_up_gap": 10.0, "ai_catch_up_boost": 2.0}
+    defaults = {"ai_growth": "same_policy", "ai_growth_rate": 0.1, "ai_tiers": [2],
+                "ai_catch_up_gap": 10.0, "ai_catch_up_boost": 2.0}
     assert engine.run(2, 2, seed=7, overrides=defaults) == engine.run(2, 2, seed=7)
-    same = {"ai_growth": "same_policy"}
-    assert engine.run(2, 2, seed=7, overrides={**same, "ai_growth_rate": 1.0}) == engine.run(2, 2, seed=7, overrides=same)
 
 
 def test_growth_rate_zero_keeps_ai_as_dealt_and_higher_rate_grows_faster():
-    _, none, _ = engine.run(3, 4, seed=7)
+    _, none, _ = engine.run(3, 4, seed=7, overrides={"ai_growth": "none"})
     _, zero, _ = engine.run(3, 4, seed=7, overrides={"ai_growth": "same_policy", "ai_growth_rate": 0})
     assert _ai_strength(zero, 4) == pytest.approx(_ai_strength(none, 4))  # no coins, nothing bought
-    _, one, _ = engine.run(3, 4, seed=7, overrides={"ai_growth": "same_policy"})
+    _, one, _ = engine.run(3, 4, seed=7, overrides={"ai_growth": "same_policy", "ai_growth_rate": 1.0})
     _, three, _ = engine.run(3, 4, seed=7, overrides={"ai_growth": "same_policy", "ai_growth_rate": 3.0})
     assert _ai_strength(three, 1) > _ai_strength(one, 1)
 
