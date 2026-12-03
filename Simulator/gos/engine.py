@@ -9,6 +9,7 @@ import json
 import math
 import random
 from collections import Counter, defaultdict
+from types import SimpleNamespace
 
 from gos import SCHEMA_VERSION
 from gos.config_loader import REPO_ROOT, load_repository_config
@@ -303,6 +304,107 @@ def spend_v04(rng, state, me, pool):
     return bought, dup_xp
 
 
+def start_run(sim, setup_rng):
+    """Teams for one simulated player, plus the player's starting roster, coaches and wallet."""
+    c = sim.c
+    sim.teams = [build_team(setup_rng, n, e, c["ai_tiers"], sim.pool) for n, e in TEAMS]
+    me = sim.me = next(t for t in sim.teams if t["team_name"] == c["player_team"])
+    me["roster"] = {s: c["player_start_roster_tier"] for s in OFFENCE_SLOTS + DEFENCE_SLOTS}
+    me["roster"]["qb"] = 1
+    me["coaches"] = {t: coach_by_name(n, sim.pool) for t, n in sim.start_coaches.items()}
+    sim.state = {"coins": 1200000 if sim.mode == "lump" else 0, "xp": 0.0}
+    if sim.grows:
+        sim.state["owned"] = starter_collection(me["team_name"], c["player_start_roster_tier"])
+        me["roster"] = lineup(sim.state["owned"])
+    if sim.mode == "lump" and not sim.grows: buy_upgrades(sim.state, me)
+
+
+def play_week(sim, season_id, s, week, pairs, rec):
+    """Play every match of one week: a game row per side, and pay the player after their game."""
+    c, teams, me = sim.c, sim.teams, sim.me
+    for g, (h, a) in enumerate(pairs, 1):
+        th, ta = teams[h], teams[a]
+        sh, sa = strength(th, c), strength(ta, c)
+        ph = p_home(sh, sa, c)
+        home_won = sim.match_rng.random() < ph
+        loser = max(0, round(sim.score_rng.gauss(c["loser_score_mean"], c["loser_score_sd"])))
+        margin = max(1, round(abs(sim.score_rng.gauss(c["margin_base"] + c["margin_per_strength"] * abs(sh - sa), c["margin_sd"]))))
+        match_id = f"{season_id}-W{week:02d}-G{g:02d}"
+        for side, i, o, si, so, p in (("home", h, a, sh, sa, ph), ("away", a, h, sa, sh, 1 - ph)):
+            won = (side == "home") == home_won
+            pf, pa = (loser + margin, loser) if won else (loser, loser + margin)
+            r = rec[i]; r["w" if won else "l"] += 1; r["pf"] += pf; r["pa"] += pa
+            r["streak"] = (max(r["streak"], 0) + 1) if won else (min(r["streak"], 0) - 1)
+            t, op = teams[i], teams[o]
+            sim.games.append({
+                "schema_version": SCHEMA_VERSION, "source": "simulator", "mode": sim.mode, "seed": sim.seed,
+                "season_id": season_id, "week": week, "match_id": match_id,
+                "event_id": f"{match_id}:{t['team_id']}", "league": "MGI", "game_type": "regular",
+                "team_id": t["team_id"], "team_name": t["team_name"], "element": t["element"],
+                "is_player_team": t is me, "opponent_id": op["team_id"], "home_away": side,
+                "result": "W" if won else "L", "points_for": pf, "points_against": pa, "margin": pf - pa,
+                "wins_to_date": r["w"], "losses_to_date": r["l"], "current_streak": r["streak"],
+                "standing_points_to_date": r["w"] * c["points_per_win"],
+                "offence_coach": t["coaches"]["O"]["name"], "defence_coach": t["coaches"]["D"]["name"],
+                "special_teams_coach": t["coaches"]["ST"]["name"],
+                "coach_bonus_applied_percent": float(sum(t["coaches"][k]["bonus"] for k in COACH_TYPES)),
+                "team_strength": round(si, 2), "opponent_strength": round(so, 2), "win_probability": round(p, 4),
+            })
+            if t is me:
+                pay_player(sim, season_id, s, week, won)
+
+
+def pay_player(sim, season_id, s, week, won):
+    """After the player's game: match and training XP, coins, spending, and the journey row."""
+    c, me, state = sim.c, sim.me, sim.state
+    base = XP["played"] + (XP["win"] if won else XP["loss"])
+    xp_gain = apply_xp_bonuses(base, match_xp_multiplier(me["facilities"]),
+                               coach_win_bonus(me["coaches"]) if won else 0.0)
+    # weekly training grant (PR #94): Weight Room multiplier, no coach bonus
+    xp_gain += apply_xp_bonuses(XP["training"], training_xp_multiplier(me["facilities"]))
+    coins = c["coins_per_game"] + (c["coins_per_win"] if won else 0) if sim.mode == "results" else 0
+    state["xp"] += xp_gain; state["coins"] += coins
+    bought = []
+    if sim.grows:
+        bought, dup_xp = spend_v04(sim.pack_rng, state, me, sim.pool)
+        xp_gain += dup_xp; state["xp"] += dup_xp
+    bought += buy_upgrades(state, me)
+    sim.journey.append({"mode": sim.mode, "run": sim.run_i, "season": s, "week": week, "season_id": season_id,
+                        "result": "W" if won else "L", "xp_gained": round(xp_gain, 2),
+                        "total_xp": floor_xp(state["xp"]), "tier": tier_of(state["xp"]),
+                        "coins_earned": coins, "wallet": state["coins"],
+                        "weight_room": me["facilities"]["weight_room"], "film_room": me["facilities"]["film_room"],
+                        "rehab_center": me["facilities"]["rehab_center"], "upgrades_bought": " ".join(bought),
+                        "team_strength": round(strength(me, c), 2)})
+
+
+def close_season(sim, season_id, rec):
+    """Season table rows, then the player's season-end XP and coins on their last journey row."""
+    c, teams, me, state, journey = sim.c, sim.teams, sim.me, sim.state, sim.journey
+    order = sorted(rec, key=lambda i: (-rec[i]["w"], -(rec[i]["pf"] - rec[i]["pa"]), -rec[i]["pf"], teams[i]["team_id"]))
+    for place, i in enumerate(order, 1):
+        r, t = rec[i], teams[i]
+        sim.standings.append({"schema_version": SCHEMA_VERSION, "source": "simulator", "mode": sim.mode, "season_id": season_id,
+                              "team_id": t["team_id"], "team_name": t["team_name"], "is_player_team": t is me,
+                              "games_played": r["w"] + r["l"], "wins": r["w"], "losses": r["l"],
+                              "standing_points": r["w"] * c["points_per_win"], "points_for": r["pf"], "points_against": r["pa"],
+                              "point_diff": r["pf"] - r["pa"], "placement": place, "team_strength": round(strength(t, c), 2)})
+        if t is me:
+            place = shared_placement(rec, i)  # the reward uses the tie rule, the table keeps a full order
+            season_base = XP["season"].get(place, 0)  # coach bonus does not apply to season XP
+            sxp = apply_xp_bonuses(season_base, match_xp_multiplier(me["facilities"])) if season_base else 0
+            scoins = c["coins_placement"].get(place, 0) if sim.mode == "results" else 0
+            state["xp"] += sxp; state["coins"] += scoins
+            bought = buy_upgrades(state, me) if not sim.grows else []
+            if journey:
+                journey[-1]["season_bonus_xp"] = round(sxp, 2); journey[-1]["season_bonus_coins"] = scoins
+                journey[-1]["placement"] = place; journey[-1]["wallet"] = state["coins"]
+                journey[-1]["total_xp"] = floor_xp(state["xp"]); journey[-1]["tier"] = tier_of(state["xp"])
+                journey[-1]["upgrades_bought"] = (journey[-1]["upgrades_bought"] + " " + " ".join(bought)).strip()
+                for f in FACILITIES: journey[-1][f] = me["facilities"][f]
+                journey[-1]["team_strength"] = round(strength(me, c), 2)
+
+
 def run(runs, seasons, seed, mode="results", model=MODEL_VERSION, overrides=None):
     """mode results = coins from game results. mode lump = 1,200,000 at start (today).
     overrides = {setting: value} merged over a copy of CONFIG, see settings().
@@ -310,97 +412,21 @@ def run(runs, seasons, seed, mode="results", model=MODEL_VERSION, overrides=None
     0.3 = current coach model, 0.2 = legacy coach.json bonus (see module docstring)."""
     if model not in MODELS:
         raise ValueError(f"unknown model {model!r}, expected one of {MODELS}")
-    games, standings, journey = [], [], []
     c = settings(overrides)
-    pool = legacy_coach_pool() if model == "0.2" else coach_pool()
-    start_coaches = LEGACY_START_COACHES if model == "0.2" else c["player_start_coaches"]
-    grows = model == "0.4"
+    sim = SimpleNamespace(c=c, mode=mode, seed=seed, grows=model == "0.4",
+                          pool=legacy_coach_pool() if model == "0.2" else coach_pool(),
+                          start_coaches=LEGACY_START_COACHES if model == "0.2" else c["player_start_coaches"],
+                          games=[], standings=[], journey=[])
     for run_i in range(1, runs + 1):
         # One stream per job, so a change in one (say, packs bought) cannot shift the others.
-        setup_rng, match_rng, score_rng, pack_rng = (random.Random(f"{seed}:{job}:{run_i}")
-                                                     for job in ("setup", "matches", "scores", "packs"))
-        teams = [build_team(setup_rng, n, e, c["ai_tiers"], pool) for n, e in TEAMS]
-        me = next(t for t in teams if t["team_name"] == c["player_team"])
-        me["roster"] = {s: c["player_start_roster_tier"] for s in OFFENCE_SLOTS + DEFENCE_SLOTS}
-        me["roster"]["qb"] = 1
-        me["coaches"] = {t: coach_by_name(n, pool) for t, n in start_coaches.items()}
-        state = {"coins": 1200000 if mode == "lump" else 0, "xp": 0.0}
-        if grows:
-            state["owned"] = starter_collection(me["team_name"], c["player_start_roster_tier"])
-            me["roster"] = lineup(state["owned"])
-        if mode == "lump" and not grows: buy_upgrades(state, me)
+        setup_rng, sim.match_rng, sim.score_rng, sim.pack_rng = (random.Random(f"{seed}:{job}:{run_i}")
+                                                                 for job in ("setup", "matches", "scores", "packs"))
+        sim.run_i = run_i
+        start_run(sim, setup_rng)
         for s in range(1, seasons + 1):
             season_id = f"R{run_i:03d}-S{s:02d}"
-            rec = {i: {"w": 0, "l": 0, "pf": 0, "pa": 0, "streak": 0} for i in range(len(teams))}
-            for week, pairs in enumerate(round_robin(len(teams), c["weeks_per_season"]), 1):
-                for g, (h, a) in enumerate(pairs, 1):
-                    th, ta = teams[h], teams[a]
-                    sh, sa = strength(th, c), strength(ta, c)
-                    ph = p_home(sh, sa, c)
-                    home_won = match_rng.random() < ph
-                    loser = max(0, round(score_rng.gauss(c["loser_score_mean"], c["loser_score_sd"])))
-                    margin = max(1, round(abs(score_rng.gauss(c["margin_base"] + c["margin_per_strength"] * abs(sh - sa), c["margin_sd"]))))
-                    match_id = f"{season_id}-W{week:02d}-G{g:02d}"
-                    for side, i, o, si, so, p in (("home", h, a, sh, sa, ph), ("away", a, h, sa, sh, 1 - ph)):
-                        won = (side == "home") == home_won
-                        pf, pa = (loser + margin, loser) if won else (loser, loser + margin)
-                        r = rec[i]; r["w" if won else "l"] += 1; r["pf"] += pf; r["pa"] += pa
-                        r["streak"] = (max(r["streak"], 0) + 1) if won else (min(r["streak"], 0) - 1)
-                        t, op = teams[i], teams[o]
-                        games.append({
-                            "schema_version": SCHEMA_VERSION, "source": "simulator", "mode": mode, "seed": seed,
-                            "season_id": season_id, "week": week, "match_id": match_id,
-                            "event_id": f"{match_id}:{t['team_id']}", "league": "MGI", "game_type": "regular",
-                            "team_id": t["team_id"], "team_name": t["team_name"], "element": t["element"],
-                            "is_player_team": t is me, "opponent_id": op["team_id"], "home_away": side,
-                            "result": "W" if won else "L", "points_for": pf, "points_against": pa, "margin": pf - pa,
-                            "wins_to_date": r["w"], "losses_to_date": r["l"], "current_streak": r["streak"],
-                            "standing_points_to_date": r["w"] * c["points_per_win"],
-                            "offence_coach": t["coaches"]["O"]["name"], "defence_coach": t["coaches"]["D"]["name"],
-                            "special_teams_coach": t["coaches"]["ST"]["name"],
-                            "coach_bonus_applied_percent": float(sum(t["coaches"][k]["bonus"] for k in COACH_TYPES)),
-                            "team_strength": round(si, 2), "opponent_strength": round(so, 2), "win_probability": round(p, 4),
-                        })
-                        if t is me:
-                            base = XP["played"] + (XP["win"] if won else XP["loss"])
-                            xp_gain = apply_xp_bonuses(base, match_xp_multiplier(me["facilities"]),
-                                                       coach_win_bonus(me["coaches"]) if won else 0.0)
-                            # weekly training grant (PR #94): Weight Room multiplier, no coach bonus
-                            xp_gain += apply_xp_bonuses(XP["training"], training_xp_multiplier(me["facilities"]))
-                            coins = c["coins_per_game"] + (c["coins_per_win"] if won else 0) if mode == "results" else 0
-                            state["xp"] += xp_gain; state["coins"] += coins
-                            bought = []
-                            if grows:
-                                bought, dup_xp = spend_v04(pack_rng, state, me, pool)
-                                xp_gain += dup_xp; state["xp"] += dup_xp
-                            bought += buy_upgrades(state, me)
-                            journey.append({"mode": mode, "run": run_i, "season": s, "week": week, "season_id": season_id,
-                                            "result": "W" if won else "L", "xp_gained": round(xp_gain, 2),
-                                            "total_xp": floor_xp(state["xp"]), "tier": tier_of(state["xp"]),
-                                            "coins_earned": coins, "wallet": state["coins"],
-                                            "weight_room": me["facilities"]["weight_room"], "film_room": me["facilities"]["film_room"],
-                                            "rehab_center": me["facilities"]["rehab_center"], "upgrades_bought": " ".join(bought),
-                                            "team_strength": round(strength(me, c), 2)})
-            order = sorted(rec, key=lambda i: (-rec[i]["w"], -(rec[i]["pf"] - rec[i]["pa"]), -rec[i]["pf"], teams[i]["team_id"]))
-            for place, i in enumerate(order, 1):
-                r, t = rec[i], teams[i]
-                standings.append({"schema_version": SCHEMA_VERSION, "source": "simulator", "mode": mode, "season_id": season_id,
-                                  "team_id": t["team_id"], "team_name": t["team_name"], "is_player_team": t is me,
-                                  "games_played": r["w"] + r["l"], "wins": r["w"], "losses": r["l"],
-                                  "standing_points": r["w"] * c["points_per_win"], "points_for": r["pf"], "points_against": r["pa"],
-                                  "point_diff": r["pf"] - r["pa"], "placement": place, "team_strength": round(strength(t, c), 2)})
-                if t is me:
-                    place = shared_placement(rec, i)  # the reward uses the tie rule, the table keeps a full order
-                    season_base = XP["season"].get(place, 0)  # coach bonus does not apply to season XP
-                    sxp = apply_xp_bonuses(season_base, match_xp_multiplier(me["facilities"])) if season_base else 0
-                    scoins = c["coins_placement"].get(place, 0) if mode == "results" else 0
-                    state["xp"] += sxp; state["coins"] += scoins
-                    bought = buy_upgrades(state, me) if not grows else []
-                    if journey:
-                        journey[-1]["season_bonus_xp"] = round(sxp, 2); journey[-1]["season_bonus_coins"] = scoins
-                        journey[-1]["placement"] = place; journey[-1]["wallet"] = state["coins"]
-                        journey[-1]["total_xp"] = floor_xp(state["xp"]); journey[-1]["tier"] = tier_of(state["xp"])
-                        journey[-1]["upgrades_bought"] = (journey[-1]["upgrades_bought"] + " " + " ".join(bought)).strip()
-                        for f in FACILITIES: journey[-1][f] = me["facilities"][f]
-                        journey[-1]["team_strength"] = round(strength(me, c), 2)
-    return games, standings, journey
+            rec = {i: {"w": 0, "l": 0, "pf": 0, "pa": 0, "streak": 0} for i in range(len(sim.teams))}
+            for week, pairs in enumerate(round_robin(len(sim.teams), c["weeks_per_season"]), 1):
+                play_week(sim, season_id, s, week, pairs, rec)
+            close_season(sim, season_id, rec)
+    return sim.games, sim.standings, sim.journey
