@@ -35,6 +35,22 @@ def test_same_seed_gives_identical_output():
     assert engine.run(1, 2, seed=11) == engine.run(1, 2, seed=11)
 
 
+def test_coin_rewards_do_not_shift_match_results(monkeypatch):
+    """Each job has its own random stream: more coins buys different packs, but the match
+    draws stay put. Week 1 of each run (before any spending) is identical, and so is every
+    game the player is not in. Later player games may differ: a stronger team is a real effect."""
+    player = engine.CONFIG["player_team"].lower()
+
+    def results():
+        games, _, _ = engine.run(2, 3, seed=11, model="0.4")
+        return [(g["match_id"], g["team_id"], g["result"], g["points_for"]) for g in games
+                if (g["season_id"].endswith("S01") and g["week"] == 1) or player not in (g["team_id"], g["opponent_id"])]
+
+    before = results()
+    monkeypatch.setitem(engine.CONFIG, "coins_per_win", engine.CONFIG["coins_per_win"] * 3)
+    assert results() == before
+
+
 def test_different_seed_gives_different_output():
     assert engine.run(1, 2, seed=11)[0] != engine.run(1, 2, seed=12)[0]
 

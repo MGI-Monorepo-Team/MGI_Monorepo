@@ -291,14 +291,16 @@ def run(runs, seasons, seed, mode="results", model=MODEL_VERSION):
     0.3 = current coach model, 0.2 = legacy coach.json bonus (see module docstring)."""
     if model not in MODELS:
         raise ValueError(f"unknown model {model!r}, expected one of {MODELS}")
-    rng = random.Random(seed)
     games, standings, journey = [], [], []
     c = CONFIG
     pool = legacy_coach_pool() if model == "0.2" else coach_pool()
     start_coaches = LEGACY_START_COACHES if model == "0.2" else c["player_start_coaches"]
     grows = model == "0.4"
     for run_i in range(1, runs + 1):
-        teams = [build_team(rng, n, e, c["ai_tiers"], pool) for n, e in TEAMS]
+        # One stream per job, so a change in one (say, packs bought) cannot shift the others.
+        setup_rng, match_rng, score_rng, pack_rng = (random.Random(f"{seed}:{job}:{run_i}")
+                                                     for job in ("setup", "matches", "scores", "packs"))
+        teams = [build_team(setup_rng, n, e, c["ai_tiers"], pool) for n, e in TEAMS]
         me = next(t for t in teams if t["team_name"] == c["player_team"])
         me["roster"] = {s: c["player_start_roster_tier"] for s in OFFENCE_SLOTS + DEFENCE_SLOTS}
         me["roster"]["qb"] = 1
@@ -316,9 +318,9 @@ def run(runs, seasons, seed, mode="results", model=MODEL_VERSION):
                     th, ta = teams[h], teams[a]
                     sh, sa = strength(th), strength(ta)
                     ph = p_home(sh, sa)
-                    home_won = rng.random() < ph
-                    loser = max(0, round(rng.gauss(c["loser_score_mean"], c["loser_score_sd"])))
-                    margin = max(1, round(abs(rng.gauss(c["margin_base"] + c["margin_per_strength"] * abs(sh - sa), c["margin_sd"]))))
+                    home_won = match_rng.random() < ph
+                    loser = max(0, round(score_rng.gauss(c["loser_score_mean"], c["loser_score_sd"])))
+                    margin = max(1, round(abs(score_rng.gauss(c["margin_base"] + c["margin_per_strength"] * abs(sh - sa), c["margin_sd"]))))
                     match_id = f"{season_id}-W{week:02d}-G{g:02d}"
                     for side, i, o, si, so, p in (("home", h, a, sh, sa, ph), ("away", a, h, sa, sh, 1 - ph)):
                         won = (side == "home") == home_won
@@ -350,7 +352,7 @@ def run(runs, seasons, seed, mode="results", model=MODEL_VERSION):
                             state["xp"] += xp_gain; state["coins"] += coins
                             bought = []
                             if grows:
-                                bought, dup_xp = spend_v04(rng, state, me, pool)
+                                bought, dup_xp = spend_v04(pack_rng, state, me, pool)
                                 xp_gain += dup_xp; state["xp"] += dup_xp
                             bought += buy_upgrades(state, me)
                             journey.append({"mode": mode, "run": run_i, "season": s, "week": week, "season_id": season_id,
