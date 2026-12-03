@@ -113,9 +113,15 @@ CONFIG = {
     "player_start_coaches": {"O": "Aldo Donelli", "D": "Ed Khayat", "ST": "Aaron Kromer"},
     "ai_tiers": [1, 2, 3, 4, 5],       
     # "none": AI rosters stay as dealt. "same_policy": AI teams earn and spend like the player.
+    # "catch_up": same_policy, and an AI team more than ai_catch_up_gap strength points behind the
+    # player earns ai_catch_up_boost times the coins. ai_growth_rate scales all AI coins (not XP)
+    # under same_policy and catch_up.
     "ai_growth": "none",
+    "ai_growth_rate": 1.0,
+    "ai_catch_up_gap": 10.0,
+    "ai_catch_up_boost": 2.0,
 }
-AI_GROWTH = ("none", "same_policy")
+AI_GROWTH = ("none", "same_policy", "catch_up")
 
 
 # ---------------------------------------------------------------- model
@@ -143,6 +149,9 @@ def settings(overrides=None):
         cfg[key] = value
     if cfg["ai_growth"] not in AI_GROWTH:
         raise ValueError(f"unknown ai_growth {cfg['ai_growth']!r}, expected one of {AI_GROWTH}")
+    for key in ("ai_growth_rate", "ai_catch_up_boost"):
+        if cfg[key] < 0:
+            raise ValueError(f"setting {key!r} must be 0 or more, got {cfg[key]!r}")
     return cfg
 
 
@@ -306,14 +315,17 @@ def roster_collection(team_name, roster):
     return owned
 
 
-def match_reward(c, mode, team, state, won):
-    """Match XP (played + win or loss), weekly training XP and match coins, added to `state`."""
+def match_reward(c, mode, team, state, won, coin_scale=1):
+    """Match XP (played + win or loss), weekly training XP and match coins, added to `state`.
+    coin_scale multiplies the coins only (AI growth settings, see ai_coin_scale)."""
     base = XP["played"] + (XP["win"] if won else XP["loss"])
     xp_gain = apply_xp_bonuses(base, match_xp_multiplier(team["facilities"]),
                                coach_win_bonus(team["coaches"]) if won else 0.0)
     # weekly training grant (PR #94): Weight Room multiplier, no coach bonus
     xp_gain += apply_xp_bonuses(XP["training"], training_xp_multiplier(team["facilities"]))
     coins = c["coins_per_game"] + (c["coins_per_win"] if won else 0) if mode == "results" else 0
+    if coin_scale != 1:
+        coins = round(coins * coin_scale)
     state["xp"] += xp_gain; state["coins"] += coins
     return xp_gain, coins
 
@@ -325,13 +337,24 @@ def grow(rng, state, team, pool):
     return bought + buy_upgrades(state, team), dup_xp
 
 
-def season_reward(c, mode, team, state, place):
+def season_reward(c, mode, team, state, place, coin_scale=1):
     """Season-end XP and coins for a placement (shared tie rule), added to `state`."""
     season_base = XP["season"].get(place, 0)  # coach bonus does not apply to season XP
     sxp = apply_xp_bonuses(season_base, match_xp_multiplier(team["facilities"])) if season_base else 0
     scoins = c["coins_placement"].get(place, 0) if mode == "results" else 0
+    if coin_scale != 1:
+        scoins = round(scoins * coin_scale)
     state["xp"] += sxp; state["coins"] += scoins
     return sxp, scoins
+
+
+def ai_coin_scale(c, me, team):
+    """How much an AI team's coins are scaled: ai_growth_rate, times ai_catch_up_boost under
+    catch_up when the team is more than ai_catch_up_gap strength points behind the player."""
+    scale = c["ai_growth_rate"]
+    if c["ai_growth"] == "catch_up" and strength(me, c) - strength(team, c) > c["ai_catch_up_gap"]:
+        scale *= c["ai_catch_up_boost"]
+    return scale
 
 
 def start_run(sim, setup_rng):
@@ -388,7 +411,7 @@ def play_week(sim, season_id, s, week, pairs, rec):
             elif sim.ai_grows:
                 # shortcut: coaches are not exclusive, two teams can hire the same one (AI setup already
                 # allows it); add a hired-coach set if the C# port or design makes coaches unique
-                match_reward(c, sim.mode, t, t["state"], won)
+                match_reward(c, sim.mode, t, t["state"], won, ai_coin_scale(c, me, t))
                 grow(sim.ai_rng, t["state"], t, sim.pool)
 
 
@@ -432,7 +455,7 @@ def close_season(sim, season_id, s, rec):
                 for f in FACILITIES: journey[-1][f] = me["facilities"][f]
                 journey[-1]["team_strength"] = round(strength(me, c), 2)
         elif sim.ai_grows:
-            season_reward(c, sim.mode, t, t["state"], shared_placement(rec, i))
+            season_reward(c, sim.mode, t, t["state"], shared_placement(rec, i), ai_coin_scale(c, me, t))
 
 
 def run(runs, seasons, seed, mode="results", model=MODEL_VERSION, overrides=None):
@@ -456,7 +479,7 @@ def simulate(runs, seasons, seed, mode, model, overrides, rows):
     if model not in MODELS:
         raise ValueError(f"unknown model {model!r}, expected one of {MODELS}")
     c = settings(overrides)
-    sim = SimpleNamespace(c=c, mode=mode, seed=seed, rows=rows, pool=coach_pool(), ai_grows=c["ai_growth"] == "same_policy",
+    sim = SimpleNamespace(c=c, mode=mode, seed=seed, rows=rows, pool=coach_pool(), ai_grows=c["ai_growth"] != "none",
                           start_coaches=c["player_start_coaches"], games=[], standings=[], journey=[],
                           player_seasons=[])
     for run_i in range(1, runs + 1):

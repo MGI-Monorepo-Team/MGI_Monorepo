@@ -39,6 +39,9 @@ reports are kept as history, but they can no longer be rerun from this code.
 AI teams keep the roster they are dealt by default. `--set ai_growth=same_policy`
 lets every AI team earn and spend under the same rules as the player (packs,
 coaches, Facilities, season rewards), using its own random stream.
+`ai_growth=catch_up` does the same, but an AI team more than `ai_catch_up_gap`
+strength points behind the player earns `ai_catch_up_boost` times the coins.
+`ai_growth_rate` (default 1.0) scales all AI coins in both modes.
 
 For big batches, `--no-rows` skips the game, season and journey rows and writes
 only `season_aggregates.csv` (mean, p10 and p90 per season of the player's win

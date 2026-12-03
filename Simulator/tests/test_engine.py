@@ -274,3 +274,47 @@ def test_roster_collection_keeps_the_dealt_tiers():
     for pos in set(engine.SLOT_POS.values()):
         slots = [sl for sl in roster if engine.SLOT_POS[sl] == pos]
         assert sorted(got[sl] for sl in slots) == sorted(roster[sl] for sl in slots)
+
+
+# ---------------------------------------------------------------- AI growth rate and catch_up
+def test_new_ai_settings_at_their_defaults_change_nothing():
+    defaults = {"ai_growth_rate": 1.0, "ai_catch_up_gap": 10.0, "ai_catch_up_boost": 2.0}
+    assert engine.run(2, 2, seed=7, overrides=defaults) == engine.run(2, 2, seed=7)
+    same = {"ai_growth": "same_policy"}
+    assert engine.run(2, 2, seed=7, overrides={**same, "ai_growth_rate": 1.0}) == engine.run(2, 2, seed=7, overrides=same)
+
+
+def test_growth_rate_zero_keeps_ai_as_dealt_and_higher_rate_grows_faster():
+    _, none, _ = engine.run(3, 4, seed=7)
+    _, zero, _ = engine.run(3, 4, seed=7, overrides={"ai_growth": "same_policy", "ai_growth_rate": 0})
+    assert _ai_strength(zero, 4) == pytest.approx(_ai_strength(none, 4))  # no coins, nothing bought
+    _, one, _ = engine.run(3, 4, seed=7, overrides={"ai_growth": "same_policy"})
+    _, three, _ = engine.run(3, 4, seed=7, overrides={"ai_growth": "same_policy", "ai_growth_rate": 3.0})
+    assert _ai_strength(three, 1) > _ai_strength(one, 1)
+
+
+def test_catch_up_is_same_policy_when_nobody_is_far_enough_behind():
+    far = {"ai_growth": "catch_up", "ai_catch_up_gap": 1e9, "ai_catch_up_boost": 5.0}
+    assert engine.run(2, 3, seed=7, overrides=far) == engine.run(2, 3, seed=7, overrides={"ai_growth": "same_policy"})
+
+
+def test_catch_up_boost_for_everyone_equals_a_scaled_growth_rate():
+    everyone = {"ai_growth": "catch_up", "ai_catch_up_gap": -1e9, "ai_catch_up_boost": 2.0, "ai_growth_rate": 1.5}
+    scaled = {"ai_growth": "same_policy", "ai_growth_rate": 3.0}
+    assert engine.run(2, 3, seed=7, overrides=everyone) == engine.run(2, 3, seed=7, overrides=scaled)
+
+
+def test_ai_coin_scale_applies_the_boost_only_past_the_gap():
+    me, weak, close = _team(tier=4), _team(tier=2), _team(tier=4)
+    cfg = engine.settings({"ai_growth": "catch_up", "ai_growth_rate": 0.5, "ai_catch_up_gap": 10.0, "ai_catch_up_boost": 4.0})
+    assert engine.strength(me, cfg) - engine.strength(weak, cfg) > 10
+    assert engine.ai_coin_scale(cfg, me, weak) == 2.0      # 0.5 x 4
+    assert engine.ai_coin_scale(cfg, me, close) == 0.5     # level with the player: rate only
+    same = engine.settings({"ai_growth": "same_policy", "ai_growth_rate": 0.5})
+    assert engine.ai_coin_scale(same, me, weak) == 0.5     # no boost outside catch_up
+
+
+@pytest.mark.parametrize("key", ["ai_growth_rate", "ai_catch_up_boost"])
+def test_negative_ai_multipliers_are_rejected(key):
+    with pytest.raises(ValueError, match="must be 0 or more"):
+        engine.settings({key: -1.0})
