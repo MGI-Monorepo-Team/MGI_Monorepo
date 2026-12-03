@@ -239,3 +239,38 @@ def test_a_duplicate_card_fills_only_one_slot():
     owned = engine.Counter({next(u for u, c in engine.CARDS.items() if c["position5"] == "OL" and c["cardTier"] == 5): 3})
     roster = engine.lineup(owned)
     assert sorted(roster[s] for s in ("ol1", "ol2", "ol3")) == [0, 0, 5]
+
+
+# ---------------------------------------------------------------- task 7: AI growth
+def _ai_strength(seasons, season):
+    rows = [r["team_strength"] for r in seasons if not r["is_player_team"] and r["season_id"].endswith(f"S{season:02d}")]
+    return sum(rows) / len(rows)
+
+
+def test_ai_growth_none_is_the_default():
+    assert engine.CONFIG["ai_growth"] == "none"
+    assert engine.run(2, 2, seed=7, overrides={"ai_growth": "none"}) == engine.run(2, 2, seed=7)
+
+
+def test_ai_growth_same_policy_raises_ai_strength():
+    _, seasons, _ = engine.run(4, 5, seed=7, overrides={"ai_growth": "same_policy"})
+    assert validate_batch(*engine.run(2, 2, seed=7, overrides={"ai_growth": "same_policy"}), weeks_per_season=WEEKS) == []
+    assert _ai_strength(seasons, 5) > _ai_strength(seasons, 1)
+    _, static, _ = engine.run(4, 5, seed=7)
+    assert _ai_strength(static, 5) == pytest.approx(_ai_strength(static, 1))
+
+
+def test_unknown_ai_growth_is_rejected():
+    with pytest.raises(ValueError, match="unknown ai_growth"):
+        engine.run(1, 1, seed=7, overrides={"ai_growth": "fast"})
+
+
+def test_roster_collection_keeps_the_dealt_tiers():
+    roster = {s: (1 if s == "qb" else 1 + i % 5) for i, s in enumerate(engine.OFFENCE_SLOTS + engine.DEFENCE_SLOTS)}
+    owned = engine.roster_collection("Droid", roster)
+    assert sum(owned.values()) == len(roster)
+    assert all(engine.CARDS[u]["team"] == "Droid" for u in owned)
+    got = engine.lineup(owned)
+    for pos in set(engine.SLOT_POS.values()):
+        slots = [sl for sl in roster if engine.SLOT_POS[sl] == pos]
+        assert sorted(got[sl] for sl in slots) == sorted(roster[sl] for sl in slots)

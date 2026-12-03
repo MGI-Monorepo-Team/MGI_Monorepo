@@ -112,7 +112,10 @@ CONFIG = {
     "player_start_roster_tier": 2,    
     "player_start_coaches": {"O": "Aldo Donelli", "D": "Ed Khayat", "ST": "Aaron Kromer"},
     "ai_tiers": [1, 2, 3, 4, 5],       
+    # "none": AI rosters stay as dealt. "same_policy": AI teams earn and spend like the player.
+    "ai_growth": "none",
 }
+AI_GROWTH = ("none", "same_policy")
 
 
 # ---------------------------------------------------------------- model
@@ -138,6 +141,8 @@ def settings(overrides=None):
         if not same_type or isinstance(value, bool) != isinstance(default, bool):  # True is an int in Python
             raise ValueError(f"setting {key!r} must be {type(default).__name__}, got {value!r}")
         cfg[key] = value
+    if cfg["ai_growth"] not in AI_GROWTH:
+        raise ValueError(f"unknown ai_growth {cfg['ai_growth']!r}, expected one of {AI_GROWTH}")
     return cfg
 
 
@@ -289,6 +294,46 @@ def spend_v04(rng, state, me, pool):
     return bought, dup_xp
 
 
+def roster_collection(team_name, roster):
+    """Real catalog cards from `team_name` matching a roster's tier per slot, so packs can
+    improve an AI lineup the same way they improve the player's."""
+    owned, used = Counter(), set()
+    for slot, tier in roster.items():
+        pos = SLOT_POS[slot]
+        uid = next(u for u, c in CARDS.items() if u not in used and c["team"] == team_name
+                   and c["position5"] == pos and c["cardTier"] == tier)
+        used.add(uid); owned[uid] += 1
+    return owned
+
+
+def match_reward(c, mode, team, state, won):
+    """Match XP (played + win or loss), weekly training XP and match coins, added to `state`."""
+    base = XP["played"] + (XP["win"] if won else XP["loss"])
+    xp_gain = apply_xp_bonuses(base, match_xp_multiplier(team["facilities"]),
+                               coach_win_bonus(team["coaches"]) if won else 0.0)
+    # weekly training grant (PR #94): Weight Room multiplier, no coach bonus
+    xp_gain += apply_xp_bonuses(XP["training"], training_xp_multiplier(team["facilities"]))
+    coins = c["coins_per_game"] + (c["coins_per_win"] if won else 0) if mode == "results" else 0
+    state["xp"] += xp_gain; state["coins"] += coins
+    return xp_gain, coins
+
+
+def grow(rng, state, team, pool):
+    """Weekly spending: packs and coaches (spend_v04), duplicate XP, then Facilities."""
+    bought, dup_xp = spend_v04(rng, state, team, pool)
+    state["xp"] += dup_xp
+    return bought + buy_upgrades(state, team), dup_xp
+
+
+def season_reward(c, mode, team, state, place):
+    """Season-end XP and coins for a placement (shared tie rule), added to `state`."""
+    season_base = XP["season"].get(place, 0)  # coach bonus does not apply to season XP
+    sxp = apply_xp_bonuses(season_base, match_xp_multiplier(team["facilities"])) if season_base else 0
+    scoins = c["coins_placement"].get(place, 0) if mode == "results" else 0
+    state["xp"] += sxp; state["coins"] += scoins
+    return sxp, scoins
+
+
 def start_run(sim, setup_rng):
     """Teams for one simulated player, plus the player's starting roster, coaches and wallet."""
     c = sim.c
@@ -300,6 +345,11 @@ def start_run(sim, setup_rng):
     sim.state = {"coins": 1200000 if sim.mode == "lump" else 0, "xp": 0.0}
     sim.state["owned"] = starter_collection(me["team_name"], c["player_start_roster_tier"])
     me["roster"] = lineup(sim.state["owned"])
+    if sim.ai_grows:
+        for t in sim.teams:
+            if t is not me:  # same start as the player: same wallet, the cards of its dealt roster
+                t["state"] = {"coins": sim.state["coins"], "xp": 0.0, "owned": roster_collection(t["team_name"], t["roster"])}
+                t["roster"] = lineup(t["state"]["owned"])
 
 
 def play_week(sim, season_id, s, week, pairs, rec):
@@ -335,21 +385,19 @@ def play_week(sim, season_id, s, week, pairs, rec):
             })
             if t is me:
                 pay_player(sim, season_id, s, week, won)
+            elif sim.ai_grows:
+                # shortcut: coaches are not exclusive, two teams can hire the same one (AI setup already
+                # allows it); add a hired-coach set if the C# port or design makes coaches unique
+                match_reward(c, sim.mode, t, t["state"], won)
+                grow(sim.ai_rng, t["state"], t, sim.pool)
 
 
 def pay_player(sim, season_id, s, week, won):
     """After the player's game: match and training XP, coins, spending, and the journey row."""
     c, me, state = sim.c, sim.me, sim.state
-    base = XP["played"] + (XP["win"] if won else XP["loss"])
-    xp_gain = apply_xp_bonuses(base, match_xp_multiplier(me["facilities"]),
-                               coach_win_bonus(me["coaches"]) if won else 0.0)
-    # weekly training grant (PR #94): Weight Room multiplier, no coach bonus
-    xp_gain += apply_xp_bonuses(XP["training"], training_xp_multiplier(me["facilities"]))
-    coins = c["coins_per_game"] + (c["coins_per_win"] if won else 0) if sim.mode == "results" else 0
-    state["xp"] += xp_gain; state["coins"] += coins
-    bought, dup_xp = spend_v04(sim.pack_rng, state, me, sim.pool)
-    xp_gain += dup_xp; state["xp"] += dup_xp
-    bought += buy_upgrades(state, me)
+    xp_gain, coins = match_reward(c, sim.mode, me, state, won)
+    bought, dup_xp = grow(sim.pack_rng, state, me, sim.pool)
+    xp_gain += dup_xp
     if sim.rows: sim.journey.append({"mode": sim.mode, "run": sim.run_i, "season": s, "week": week, "season_id": season_id,
                         "result": "W" if won else "L", "xp_gained": round(xp_gain, 2),
                         "total_xp": floor_xp(state["xp"]), "tier": tier_of(state["xp"]),
@@ -373,10 +421,7 @@ def close_season(sim, season_id, s, rec):
                               "point_diff": r["pf"] - r["pa"], "placement": place, "team_strength": round(strength(t, c), 2)})
         if t is me:
             place = shared_placement(rec, i)  # the reward uses the tie rule, the table keeps a full order
-            season_base = XP["season"].get(place, 0)  # coach bonus does not apply to season XP
-            sxp = apply_xp_bonuses(season_base, match_xp_multiplier(me["facilities"])) if season_base else 0
-            scoins = c["coins_placement"].get(place, 0) if sim.mode == "results" else 0
-            state["xp"] += sxp; state["coins"] += scoins
+            sxp, scoins = season_reward(c, sim.mode, me, state, place)
             sim.player_seasons.append({"run": sim.run_i, "season": s,
                                        "win_rate": r["w"] / (r["w"] + r["l"]), "strength": strength(me, c),
                                        "xp": state["xp"], "wallet": state["coins"], "placement": place})
@@ -386,6 +431,8 @@ def close_season(sim, season_id, s, rec):
                 journey[-1]["total_xp"] = floor_xp(state["xp"]); journey[-1]["tier"] = tier_of(state["xp"])
                 for f in FACILITIES: journey[-1][f] = me["facilities"][f]
                 journey[-1]["team_strength"] = round(strength(me, c), 2)
+        elif sim.ai_grows:
+            season_reward(c, sim.mode, t, t["state"], shared_placement(rec, i))
 
 
 def run(runs, seasons, seed, mode="results", model=MODEL_VERSION, overrides=None):
@@ -409,13 +456,13 @@ def simulate(runs, seasons, seed, mode, model, overrides, rows):
     if model not in MODELS:
         raise ValueError(f"unknown model {model!r}, expected one of {MODELS}")
     c = settings(overrides)
-    sim = SimpleNamespace(c=c, mode=mode, seed=seed, rows=rows, pool=coach_pool(),
+    sim = SimpleNamespace(c=c, mode=mode, seed=seed, rows=rows, pool=coach_pool(), ai_grows=c["ai_growth"] == "same_policy",
                           start_coaches=c["player_start_coaches"], games=[], standings=[], journey=[],
                           player_seasons=[])
     for run_i in range(1, runs + 1):
         # One stream per job, so a change in one (say, packs bought) cannot shift the others.
-        setup_rng, sim.match_rng, sim.score_rng, sim.pack_rng = (random.Random(f"{seed}:{job}:{run_i}")
-                                                                 for job in ("setup", "matches", "scores", "packs"))
+        setup_rng, sim.match_rng, sim.score_rng, sim.pack_rng, sim.ai_rng = (
+            random.Random(f"{seed}:{job}:{run_i}") for job in ("setup", "matches", "scores", "packs", "ai"))
         sim.run_i = run_i
         start_run(sim, setup_rng)
         for s in range(1, seasons + 1):
