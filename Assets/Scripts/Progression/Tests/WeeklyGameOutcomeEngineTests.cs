@@ -1,13 +1,14 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// Contract tests for the C# A4 weekly engine. The baseline values match S1 in
-/// Simulator/tests/scenarios/coach_scenarios.json, the shared Python/C# scenario set.
+/// Contract tests for the C# A4 weekly engine. Coach inputs and expected values
+/// are loaded from the shared Python/C# scenario file, rather than copied here.
 /// </summary>
 public static class WeeklyGameOutcomeEngineTests
 {
@@ -31,7 +32,7 @@ public static class WeeklyGameOutcomeEngineTests
 
         try
         {
-            Test_S1BaselineStrengthAndProbability();
+            Test_SharedCoachScenarios();
             Test_WeeklyOutputHasOneRowPerTeamAndIsSeeded();
             Test_RosterRejectsWrongPositionAndRepeatedCard();
         }
@@ -45,17 +46,110 @@ public static class WeeklyGameOutcomeEngineTests
         return new TestSuiteRunResult(_passed, _failed, Failures);
     }
 
-    private static void Test_S1BaselineStrengthAndProbability()
+    private static void Test_SharedCoachScenarios()
     {
-        var player = StarterTeam("player", true, 2, new[] { 1f, 1f, 1f, 1f });
-        TeamStrengthSummary strength = WeeklyGameOutcomeEngine.CalculateStrength(player);
+        SharedCoachScenarioFile file = LoadSharedCoachScenarios();
+        Assert(file?.scenarios != null && file.scenarios.Length > 0,
+            "Shared scenarios: coach scenario file loads");
+        if (file?.scenarios == null) return;
+        AssertEqual(2, file.schema_version, "Shared scenarios: file uses the expected schema version");
 
-        AssertNear(37.1429f, strength.offence_rating, 0.0002f, "S1: offence rating matches shared scenario");
-        AssertNear(40f, strength.defence_rating, 0.0002f, "S1: defence rating matches shared scenario");
-        AssertNear(38.5714f, strength.special_teams_rating, 0.0002f, "S1: special-teams rating matches shared scenario");
-        AssertNear(40.425f, strength.strength, 0.0002f, "S1: strength matches shared scenario");
-        AssertNear(0.2820f, WeeklyGameOutcomeEngine.CalculateHomeWinProbability(strength.strength, 58f), 0.0005f,
-            "S1: home probability matches shared scenario");
+        foreach (SharedCoachScenario scenario in file.scenarios)
+        {
+            AssertEqual(2, scenario.schema_version,
+                $"{scenario.scenario_id}: scenario uses the expected schema version");
+            var team = ToWeeklyTeamInput(scenario);
+            TeamStrengthSummary actual = WeeklyGameOutcomeEngine.CalculateStrength(team);
+
+            foreach (SharedUnitRating expected in scenario.expected.unit_ratings ?? Array.Empty<SharedUnitRating>())
+            {
+                float actualRating = expected.unit == "O" ? actual.offence_rating :
+                    expected.unit == "D" ? actual.defence_rating : actual.special_teams_rating;
+                AssertNear(expected.rating, actualRating, 0.0002f,
+                    $"{scenario.scenario_id}: {expected.unit} rating matches shared scenario");
+            }
+
+            AssertNear(scenario.expected.strength, actual.strength, 0.0002f,
+                $"{scenario.scenario_id}: strength matches shared scenario");
+
+            foreach (SharedWinProbability expected in scenario.expected.win_probability ?? Array.Empty<SharedWinProbability>())
+            {
+                float home = WeeklyGameOutcomeEngine.CalculateHomeWinProbability(actual.strength, expected.opponent_strength);
+                float away = 1f - WeeklyGameOutcomeEngine.CalculateHomeWinProbability(expected.opponent_strength, actual.strength);
+                AssertNear(expected.home, home, 0.0005f,
+                    $"{scenario.scenario_id}: home probability matches shared scenario");
+                AssertNear(expected.away, away, 0.0005f,
+                    $"{scenario.scenario_id}: away probability matches shared scenario");
+            }
+        }
+    }
+
+    private static SharedCoachScenarioFile LoadSharedCoachScenarios()
+    {
+        string projectRoot = Directory.GetParent(Application.dataPath).FullName;
+        string path = Path.Combine(projectRoot, "Simulator", "tests", "scenarios", "coach_scenarios.json");
+        if (!File.Exists(path))
+        {
+            Fail("Shared scenarios: coach_scenarios.json was not found at " + path);
+            return null;
+        }
+
+        try
+        {
+            return JsonUtility.FromJson<SharedCoachScenarioFile>(File.ReadAllText(path));
+        }
+        catch (Exception exception)
+        {
+            Fail("Shared scenarios: could not read coach_scenarios.json: " + exception.Message);
+            return null;
+        }
+    }
+
+    private static WeeklyTeamInput ToWeeklyTeamInput(SharedCoachScenario scenario)
+    {
+        if (scenario?.input?.roster == null)
+            throw new ArgumentException("Shared scenario is missing roster input.");
+
+        return new WeeklyTeamInput
+        {
+            team_id = "shared-" + scenario.scenario_id,
+            is_player_team = true,
+            active_roster = scenario.input.roster.Select(card => new ActiveRosterCard
+            {
+                slot_id = card.slot,
+                card_id = scenario.scenario_id + "-" + card.slot,
+                position = PositionForSlot(card.slot),
+                card_tier = card.tier
+            }).ToArray(),
+            coaches = (scenario.input.coaches ?? Array.Empty<SharedCoachInput>()).Select(coach => new ActiveCoach
+            {
+                role = coach.role,
+                coach_id = string.IsNullOrEmpty(coach.coach_name) ? coach.role + "-empty" : coach.coach_name,
+                stats = (coach.stats ?? Array.Empty<SharedCoachStat>()).Select(stat => stat.value).ToArray()
+            }).ToArray()
+        };
+    }
+
+    private static string PositionForSlot(string slot)
+    {
+        switch (slot)
+        {
+            case "qb": return "QB";
+            case "rb": return "RB";
+            case "ol1":
+            case "ol2":
+            case "ol3": return "OL";
+            case "r1":
+            case "r2": return "R";
+            case "dl1":
+            case "dl2":
+            case "dl3": return "DL";
+            case "db1":
+            case "db2": return "DB";
+            case "s1":
+            case "s2": return "S";
+            default: throw new ArgumentException("Unknown roster slot: " + slot);
+        }
     }
 
     private static void Test_WeeklyOutputHasOneRowPerTeamAndIsSeeded()
@@ -153,6 +247,73 @@ public static class WeeklyGameOutcomeEngineTests
         _failed++;
         Failures.Add(name);
         Debug.LogError("[WeeklyGameOutcomeEngineTests] FAIL: " + name);
+    }
+
+    [Serializable]
+    private class SharedCoachScenarioFile
+    {
+        public int schema_version;
+        public SharedCoachScenario[] scenarios;
+    }
+
+    [Serializable]
+    private class SharedCoachScenario
+    {
+        public string scenario_id;
+        public int schema_version;
+        public SharedScenarioInput input;
+        public SharedScenarioExpected expected;
+    }
+
+    [Serializable]
+    private class SharedScenarioInput
+    {
+        public SharedRosterCard[] roster;
+        public SharedCoachInput[] coaches;
+    }
+
+    [Serializable]
+    private class SharedRosterCard
+    {
+        public string slot;
+        public int tier;
+    }
+
+    [Serializable]
+    private class SharedCoachInput
+    {
+        public string role;
+        public string coach_name;
+        public SharedCoachStat[] stats;
+    }
+
+    [Serializable]
+    private class SharedCoachStat
+    {
+        public float value;
+    }
+
+    [Serializable]
+    private class SharedScenarioExpected
+    {
+        public SharedUnitRating[] unit_ratings;
+        public float strength;
+        public SharedWinProbability[] win_probability;
+    }
+
+    [Serializable]
+    private class SharedUnitRating
+    {
+        public string unit;
+        public float rating;
+    }
+
+    [Serializable]
+    private class SharedWinProbability
+    {
+        public float opponent_strength;
+        public float home;
+        public float away;
     }
 }
 #endif
