@@ -25,31 +25,16 @@ python3 -m gos --runs 100 --seasons 15 --mode lump --no-json --out out_lump
 python3 -m gos.report out_results --compare out_lump
 ```
 
-To see what the coach bonus fix changed, run the old v0.2 coach model next to v0.3
-(`--model 0.2` uses the legacy `coach.json` salary-linked bonus, everything else is v0.3):
+The model is v0.4: each week the player buys the best pack they can afford
+(cards from `CCAS/phase2_config.json` go into the roster, duplicates pay XP),
+hires a better coach when affordable (salary x 1,000,000 / 52, half refunded for
+the coach it replaces), and spends what is left on Facilities. XP follows the
+PR #94 rules: 2 training XP a week, tied teams share the better placement for
+season rewards, and XP amounts come from `progression.json`.
 
-```bash
-python3 -m gos --runs 100 --seasons 15 --no-json --out out_v03
-python3 -m gos --runs 100 --seasons 15 --no-json --model 0.2 --out out_v02
-python3 -m gos.report out_v03 --compare out_v02
-```
-
-The default model is v0.4. It adds team growth to v0.3: each week the player
-buys the best pack they can afford (cards from `CCAS/phase2_config.json` go into
-the roster, duplicates pay XP), hires a better coach when affordable (salary x
-1,000,000 / 52, half refunded for the coach it replaces), and spends what is left
-on Facilities. To compare with v0.3:
-
-```bash
-python3 -m gos --runs 100 --seasons 15 --no-json --out out_v04
-python3 -m gos --runs 100 --seasons 15 --no-json --model 0.3 --out out_v03
-python3 -m gos.report out_v04 --compare out_v03
-```
-
-The PR #94 XP rules (2 training XP a week, tied teams share the better
-placement for season rewards, XP amounts read from `progression.json`) apply to
-every model, so 0.2 and 0.3 output from before v0.4 will not match a rerun with
-the same seed.
+Models 0.2 (legacy `coach.json` salary-linked bonus) and 0.3 (coach model
+without team growth) were retired in phase 2. Their old output folders and
+reports are kept as history, but they can no longer be rerun from this code.
 
 Same seed and config always give the same output. Each output folder gets a
 `run_info.json` with the seed, model version and schema version, and the report

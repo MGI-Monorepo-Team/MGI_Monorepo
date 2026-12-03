@@ -16,8 +16,7 @@ def main(argv=None):
     ap.add_argument("--mode", choices=["results", "lump"], default="results",
                     help="results = coins from game results, lump = 1,200,000 at start")
     ap.add_argument("--model", choices=engine.MODELS, default=engine.MODEL_VERSION,
-                    help="0.4 = 0.3 plus team growth (packs, coach hiring), 0.3 = current coach model, "
-                         "0.2 = legacy coach.json bonus for comparison")
+                    help="0.4 = team growth (packs, coach hiring); 0.2 and 0.3 were retired in phase 2")
     ap.add_argument("--out", default="out", help="output folder")
     ap.add_argument("--no-json", action="store_true", help="skip the JSON file (it gets large for big runs)")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",

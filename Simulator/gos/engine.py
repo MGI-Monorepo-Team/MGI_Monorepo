@@ -5,18 +5,17 @@ returns rows in the contract format (see gos/schema.py). Validation and
 export live in gos/validate.py and gos/export.py.
 """
 import copy
-import json
 import math
 import random
 from collections import Counter, defaultdict
 from types import SimpleNamespace
 
 from gos import SCHEMA_VERSION
-from gos.config_loader import REPO_ROOT, load_repository_config
+from gos.config_loader import load_repository_config
 from gos.validate import TIERS, tier_for as tier_of
 
 MODEL_VERSION = "0.4"
-MODELS = ("0.2", "0.3", "0.4")
+MODELS = ("0.4",)  # 0.2 and 0.3 retired in phase 2, their old output folders are kept as history
 
 
 TEAMS = [("Hellion", "Fire"), ("Droid", "Radiation"), ("Elemental", "Fire"), ("Creature", "Poison"),
@@ -60,21 +59,6 @@ def fire_refund(coach):
 
 def coach_pool():
     return [coach_from_record(r) for r in load_repository_config().coaches]
-
-
-LEGACY_COACHES_PATH = REPO_ROOT / "Assets" / "StreamingAssets" / "Coaches" / "Database" / "coach.json"
-LEGACY_START_COACHES = {"O": "Joe Bach", "D": "Joe Collier", "ST": "John Whelchel"}
-
-
-def legacy_coach_from_record(rec):
-    """One coach.json coach as the v0.2 model used it: salary-linked bonus, overall_rating."""
-    ctype = "ST" if rec["coach_type"] in ("ST", "S") else rec["coach_type"]
-    return {"id": rec["coach_id"], "name": rec["coach_name"], "type": ctype,
-            "rating": rec["overall_rating"], "bonus": rec["bonus"]}
-
-
-def legacy_coach_pool(path=LEGACY_COACHES_PATH):
-    return [legacy_coach_from_record(r) for r in json.loads(path.read_text(encoding="utf-8"))]
 
 
 def coach_by_name(name, pool=None):
@@ -313,10 +297,8 @@ def start_run(sim, setup_rng):
     me["roster"]["qb"] = 1
     me["coaches"] = {t: coach_by_name(n, sim.pool) for t, n in sim.start_coaches.items()}
     sim.state = {"coins": 1200000 if sim.mode == "lump" else 0, "xp": 0.0}
-    if sim.grows:
-        sim.state["owned"] = starter_collection(me["team_name"], c["player_start_roster_tier"])
-        me["roster"] = lineup(sim.state["owned"])
-    if sim.mode == "lump" and not sim.grows: buy_upgrades(sim.state, me)
+    sim.state["owned"] = starter_collection(me["team_name"], c["player_start_roster_tier"])
+    me["roster"] = lineup(sim.state["owned"])
 
 
 def play_week(sim, season_id, s, week, pairs, rec):
@@ -364,10 +346,8 @@ def pay_player(sim, season_id, s, week, won):
     xp_gain += apply_xp_bonuses(XP["training"], training_xp_multiplier(me["facilities"]))
     coins = c["coins_per_game"] + (c["coins_per_win"] if won else 0) if sim.mode == "results" else 0
     state["xp"] += xp_gain; state["coins"] += coins
-    bought = []
-    if sim.grows:
-        bought, dup_xp = spend_v04(sim.pack_rng, state, me, sim.pool)
-        xp_gain += dup_xp; state["xp"] += dup_xp
+    bought, dup_xp = spend_v04(sim.pack_rng, state, me, sim.pool)
+    xp_gain += dup_xp; state["xp"] += dup_xp
     bought += buy_upgrades(state, me)
     sim.journey.append({"mode": sim.mode, "run": sim.run_i, "season": s, "week": week, "season_id": season_id,
                         "result": "W" if won else "L", "xp_gained": round(xp_gain, 2),
@@ -395,12 +375,10 @@ def close_season(sim, season_id, rec):
             sxp = apply_xp_bonuses(season_base, match_xp_multiplier(me["facilities"])) if season_base else 0
             scoins = c["coins_placement"].get(place, 0) if sim.mode == "results" else 0
             state["xp"] += sxp; state["coins"] += scoins
-            bought = buy_upgrades(state, me) if not sim.grows else []
             if journey:
                 journey[-1]["season_bonus_xp"] = round(sxp, 2); journey[-1]["season_bonus_coins"] = scoins
                 journey[-1]["placement"] = place; journey[-1]["wallet"] = state["coins"]
                 journey[-1]["total_xp"] = floor_xp(state["xp"]); journey[-1]["tier"] = tier_of(state["xp"])
-                journey[-1]["upgrades_bought"] = (journey[-1]["upgrades_bought"] + " " + " ".join(bought)).strip()
                 for f in FACILITIES: journey[-1][f] = me["facilities"][f]
                 journey[-1]["team_strength"] = round(strength(me, c), 2)
 
@@ -408,15 +386,12 @@ def close_season(sim, season_id, rec):
 def run(runs, seasons, seed, mode="results", model=MODEL_VERSION, overrides=None):
     """mode results = coins from game results. mode lump = 1,200,000 at start (today).
     overrides = {setting: value} merged over a copy of CONFIG, see settings().
-    model 0.4 = 0.3 plus team growth (cards into the roster, coach hiring),
-    0.3 = current coach model, 0.2 = legacy coach.json bonus (see module docstring)."""
+    model 0.4 = coach model plus team growth (cards into the roster, coach hiring)."""
     if model not in MODELS:
         raise ValueError(f"unknown model {model!r}, expected one of {MODELS}")
     c = settings(overrides)
-    sim = SimpleNamespace(c=c, mode=mode, seed=seed, grows=model == "0.4",
-                          pool=legacy_coach_pool() if model == "0.2" else coach_pool(),
-                          start_coaches=LEGACY_START_COACHES if model == "0.2" else c["player_start_coaches"],
-                          games=[], standings=[], journey=[])
+    sim = SimpleNamespace(c=c, mode=mode, seed=seed, pool=coach_pool(),
+                          start_coaches=c["player_start_coaches"], games=[], standings=[], journey=[])
     for run_i in range(1, runs + 1):
         # One stream per job, so a change in one (say, packs bought) cannot shift the others.
         setup_rng, sim.match_rng, sim.score_rng, sim.pack_rng = (random.Random(f"{seed}:{job}:{run_i}")

@@ -85,13 +85,6 @@ def test_lump_mode_pays_no_result_coins():
     assert all(r["coins_earned"] == 0 for r in journey)
 
 
-def test_lump_sum_maxes_every_facility_by_season_two():
-    """The pacing problem from the spec: 1,200,000 coins buys everything early."""
-    _, _, journey = engine.run(5, 2, seed=3, mode="lump", model="0.3")
-    end_s2 = [r for r in journey if r["season"] == 2 and r["week"] == WEEKS]
-    assert all(r["weight_room"] + r["film_room"] + r["rehab_center"] == 15 for r in end_s2)
-
-
 def _team(tier=3, coaches=None):
     return {"roster": {s: tier for s in engine.OFFENCE_SLOTS + engine.DEFENCE_SLOTS},
             "coaches": coaches or {}, "facilities": {f: 0 for f in engine.FACILITIES}}
@@ -156,31 +149,14 @@ def test_player_starts_with_the_agreed_setup():
     assert row["coach_bonus_applied_percent"] == 15.0
 
 
-def test_legacy_coach_bonus_is_salary_linked():
-    """v0.2 model: coach.json bonus = salary / 4, 31 coaches."""
-    pool = engine.legacy_coach_pool()
-    assert len(pool) == 31
-    assert {c["type"] for c in pool} == set(engine.COACH_TYPES)
-    for rec in engine.json.loads(engine.LEGACY_COACHES_PATH.read_text()):
-        assert rec["bonus"] == pytest.approx(rec["salary"] / 4)
-
-
-def test_v02_model_passes_validation_with_legacy_starters():
-    games, seasons, journey = engine.run(runs=2, seasons=2, seed=7, model="0.2")
-    assert validate_batch(games, seasons, journey, weeks_per_season=WEEKS) == []
-    row = next(g for g in games if g["is_player_team"])
-    assert (row["offence_coach"], row["defence_coach"], row["special_teams_coach"]) == (
-        "Joe Bach", "Joe Collier", "John Whelchel")
-    assert row["coach_bonus_applied_percent"] == 1.25   # 0.5 + 0.5 + 0.25, as in the v0.2 fixtures
-
-
 def test_default_model_is_v04():
     assert engine.run(1, 1, seed=5) == engine.run(1, 1, seed=5, model="0.4")
 
 
 def test_unknown_model_is_rejected():
-    with pytest.raises(ValueError, match="unknown model"):
-        engine.run(1, 1, seed=5, model="0.1")
+    for retired in ("0.1", "0.2", "0.3"):
+        with pytest.raises(ValueError, match="unknown model"):
+            engine.run(1, 1, seed=5, model=retired)
 
 
 def test_cli_writes_files(tmp_path, capsys):
