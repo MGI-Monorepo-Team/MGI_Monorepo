@@ -20,13 +20,29 @@ def main(argv=None):
                          "0.2 = legacy coach.json bonus for comparison")
     ap.add_argument("--out", default="out", help="output folder")
     ap.add_argument("--no-json", action="store_true", help="skip the JSON file (it gets large for big runs)")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="override a setting, value as JSON, e.g. --set coins_per_win=20000 (repeatable)")
     args = ap.parse_args(argv)
 
-    games, seasons, journey = engine.run(args.runs, args.seasons, args.seed, args.mode, args.model)
+    overrides = {}
+    for item in args.set:
+        key, sep, raw = item.partition("=")
+        if not sep:
+            ap.error(f"--set expects KEY=VALUE, got {item!r}")
+        try:
+            overrides[key.strip()] = json.loads(raw)
+        except json.JSONDecodeError:
+            overrides[key.strip()] = raw  # plain text, e.g. --set player_team=Droid
+    try:
+        cfg = engine.settings(overrides)
+    except ValueError as err:
+        ap.error(str(err))
+
+    games, seasons, journey = engine.run(args.runs, args.seasons, args.seed, args.mode, args.model, overrides)
     try:
         files = export_batch(args.out, games, seasons, journey,
-                             weeks_per_season=engine.CONFIG["weeks_per_season"],
-                             points_per_win=engine.CONFIG["points_per_win"],
+                             weeks_per_season=cfg["weeks_per_season"],
+                             points_per_win=cfg["points_per_win"],
                              write_json=not args.no_json)
     except ValidationError as err:
         print(f"Validation failed, nothing written ({len(err.errors)} problems):", file=sys.stderr)
@@ -36,6 +52,8 @@ def main(argv=None):
     # Run settings for the report, kept out of the CSVs so the v0.2 contract is unchanged
     info = {"schema_version": SCHEMA_VERSION, "model_version": args.model, "seed": args.seed,
             "mode": args.mode, "runs": args.runs, "seasons": args.seasons}
+    if overrides:
+        info["overrides"] = overrides
     info_path = Path(args.out) / "run_info.json"
     info_path.write_text(json.dumps(info, indent=2) + "\n")
     files.append(info_path)

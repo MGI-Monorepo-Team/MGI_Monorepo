@@ -1,4 +1,6 @@
 """End to end: the real engine's output must pass every contract check."""
+import copy
+
 import pytest
 
 from gos import engine
@@ -35,20 +37,43 @@ def test_same_seed_gives_identical_output():
     assert engine.run(1, 2, seed=11) == engine.run(1, 2, seed=11)
 
 
-def test_coin_rewards_do_not_shift_match_results(monkeypatch):
+def test_coin_rewards_do_not_shift_match_results():
     """Each job has its own random stream: more coins buys different packs, but the match
     draws stay put. Week 1 of each run (before any spending) is identical, and so is every
     game the player is not in. Later player games may differ: a stronger team is a real effect."""
     player = engine.CONFIG["player_team"].lower()
 
-    def results():
-        games, _, _ = engine.run(2, 3, seed=11, model="0.4")
+    def results(overrides=None):
+        games, _, _ = engine.run(2, 3, seed=11, model="0.4", overrides=overrides)
         return [(g["match_id"], g["team_id"], g["result"], g["points_for"]) for g in games
                 if (g["season_id"].endswith("S01") and g["week"] == 1) or player not in (g["team_id"], g["opponent_id"])]
 
-    before = results()
-    monkeypatch.setitem(engine.CONFIG, "coins_per_win", engine.CONFIG["coins_per_win"] * 3)
-    assert results() == before
+    assert results() == results({"coins_per_win": engine.CONFIG["coins_per_win"] * 3})
+
+
+def test_override_changes_coins_paid():
+    _, _, journey = engine.run(1, 1, seed=3, overrides={"coins_per_game": 7000, "coins_per_win": 0})
+    assert {r["coins_earned"] for r in journey} == {7000}
+
+
+def test_overrides_accept_json_style_placement_keys():
+    assert engine.settings({"coins_placement": {"1": 5}})["coins_placement"] == {1: 5}
+
+
+@pytest.mark.parametrize("overrides, message", [
+    ({"coins_per_wins": 1}, "unknown setting 'coins_per_wins'"),
+    ({"coins_per_win": "lots"}, "must be int"),
+    ({"coins_per_win": True}, "must be int"),
+])
+def test_bad_overrides_are_rejected(overrides, message):
+    with pytest.raises(ValueError, match=message):
+        engine.run(1, 1, seed=3, overrides=overrides)
+
+
+def test_run_never_changes_module_config():
+    before = copy.deepcopy(engine.CONFIG)
+    engine.run(1, 1, seed=3, overrides={"coins_per_win": 1, "coins_placement": {1: 9}})
+    assert engine.CONFIG == before
 
 
 def test_different_seed_gives_different_output():

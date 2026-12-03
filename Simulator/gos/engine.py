@@ -4,6 +4,7 @@ Simulates Monster Gridiron Deep Management seasons from our game data and
 returns rows in the contract format (see gos/schema.py). Validation and
 export live in gos/validate.py and gos/export.py.
 """
+import copy
 import json
 import math
 import random
@@ -137,8 +138,25 @@ def build_team(rng, name, element, tiers, pool):
             "coaches": coaches, "facilities": {f: 0 for f in FACILITIES}}
 
 
-def unit(roster, slots):
-    return sum(roster[s] for s in slots) / len(slots) * CONFIG["tier_scale"]
+def settings(overrides=None):
+    """A copy of CONFIG with `overrides` merged in. The module CONFIG is never changed.
+    Unknown keys and values of the wrong type are rejected."""
+    cfg = copy.deepcopy(CONFIG)
+    for key, value in (overrides or {}).items():
+        if key not in CONFIG:
+            raise ValueError(f"unknown setting {key!r}, expected one of: {', '.join(sorted(CONFIG))}")
+        default = CONFIG[key]
+        if isinstance(default, dict) and isinstance(value, dict) and all(isinstance(k, int) for k in default):
+            value = {int(k): v for k, v in value.items()}  # JSON keys arrive as text, "1" -> 1
+        same_type = isinstance(value, type(default)) or (type(default) is float and type(value) is int)
+        if not same_type or isinstance(value, bool) != isinstance(default, bool):  # True is an int in Python
+            raise ValueError(f"setting {key!r} must be {type(default).__name__}, got {value!r}")
+        cfg[key] = value
+    return cfg
+
+
+def unit(roster, slots, cfg=CONFIG):
+    return sum(roster[s] for s in slots) / len(slots) * cfg["tier_scale"]
 
 
 def facility_effects(levels):
@@ -150,19 +168,19 @@ def facility_effects(levels):
     return eff
 
 
-def strength(team):
-    c, r, co = CONFIG, team["roster"], team["coaches"]
+def strength(team, cfg=CONFIG):
+    c, r, co = cfg, team["roster"], team["coaches"]
     bonus = {t: (co.get(t) or {}).get("bonus", 0) for t in COACH_TYPES}  # empty slot = 0
-    off = unit(r, OFFENCE_SLOTS) * (1 + bonus["O"] / 100)
-    de = unit(r, DEFENCE_SLOTS) * (1 + bonus["D"] / 100)
-    st = unit(r, OFFENCE_SLOTS + DEFENCE_SLOTS) * (1 + bonus["ST"] / 100)
+    off = unit(r, OFFENCE_SLOTS, c) * (1 + bonus["O"] / 100)
+    de = unit(r, DEFENCE_SLOTS, c) * (1 + bonus["D"] / 100)
+    st = unit(r, OFFENCE_SLOTS + DEFENCE_SLOTS, c) * (1 + bonus["ST"] / 100)
     base = c["w_offence"] * off + c["w_defence"] * de + c["w_special_teams"] * st
     eff = facility_effects(team["facilities"])
     return base * (1 + sum(eff[k] for k in c["facility_strength_effects"]))
 
 
-def p_home(sh, sa):
-    return 1 / (1 + math.exp(-CONFIG["k"] * (sh - sa + CONFIG["home_advantage"])))
+def p_home(sh, sa, cfg=CONFIG):
+    return 1 / (1 + math.exp(-cfg["k"] * (sh - sa + cfg["home_advantage"])))
 
 
 def round_robin(n, weeks):
@@ -285,14 +303,15 @@ def spend_v04(rng, state, me, pool):
     return bought, dup_xp
 
 
-def run(runs, seasons, seed, mode="results", model=MODEL_VERSION):
+def run(runs, seasons, seed, mode="results", model=MODEL_VERSION, overrides=None):
     """mode results = coins from game results. mode lump = 1,200,000 at start (today).
+    overrides = {setting: value} merged over a copy of CONFIG, see settings().
     model 0.4 = 0.3 plus team growth (cards into the roster, coach hiring),
     0.3 = current coach model, 0.2 = legacy coach.json bonus (see module docstring)."""
     if model not in MODELS:
         raise ValueError(f"unknown model {model!r}, expected one of {MODELS}")
     games, standings, journey = [], [], []
-    c = CONFIG
+    c = settings(overrides)
     pool = legacy_coach_pool() if model == "0.2" else coach_pool()
     start_coaches = LEGACY_START_COACHES if model == "0.2" else c["player_start_coaches"]
     grows = model == "0.4"
@@ -316,8 +335,8 @@ def run(runs, seasons, seed, mode="results", model=MODEL_VERSION):
             for week, pairs in enumerate(round_robin(len(teams), c["weeks_per_season"]), 1):
                 for g, (h, a) in enumerate(pairs, 1):
                     th, ta = teams[h], teams[a]
-                    sh, sa = strength(th), strength(ta)
-                    ph = p_home(sh, sa)
+                    sh, sa = strength(th, c), strength(ta, c)
+                    ph = p_home(sh, sa, c)
                     home_won = match_rng.random() < ph
                     loser = max(0, round(score_rng.gauss(c["loser_score_mean"], c["loser_score_sd"])))
                     margin = max(1, round(abs(score_rng.gauss(c["margin_base"] + c["margin_per_strength"] * abs(sh - sa), c["margin_sd"]))))
@@ -361,7 +380,7 @@ def run(runs, seasons, seed, mode="results", model=MODEL_VERSION):
                                             "coins_earned": coins, "wallet": state["coins"],
                                             "weight_room": me["facilities"]["weight_room"], "film_room": me["facilities"]["film_room"],
                                             "rehab_center": me["facilities"]["rehab_center"], "upgrades_bought": " ".join(bought),
-                                            "team_strength": round(strength(me), 2)})
+                                            "team_strength": round(strength(me, c), 2)})
             order = sorted(rec, key=lambda i: (-rec[i]["w"], -(rec[i]["pf"] - rec[i]["pa"]), -rec[i]["pf"], teams[i]["team_id"]))
             for place, i in enumerate(order, 1):
                 r, t = rec[i], teams[i]
@@ -369,7 +388,7 @@ def run(runs, seasons, seed, mode="results", model=MODEL_VERSION):
                                   "team_id": t["team_id"], "team_name": t["team_name"], "is_player_team": t is me,
                                   "games_played": r["w"] + r["l"], "wins": r["w"], "losses": r["l"],
                                   "standing_points": r["w"] * c["points_per_win"], "points_for": r["pf"], "points_against": r["pa"],
-                                  "point_diff": r["pf"] - r["pa"], "placement": place, "team_strength": round(strength(t), 2)})
+                                  "point_diff": r["pf"] - r["pa"], "placement": place, "team_strength": round(strength(t, c), 2)})
                 if t is me:
                     place = shared_placement(rec, i)  # the reward uses the tie rule, the table keeps a full order
                     season_base = XP["season"].get(place, 0)  # coach bonus does not apply to season XP
@@ -383,5 +402,5 @@ def run(runs, seasons, seed, mode="results", model=MODEL_VERSION):
                         journey[-1]["total_xp"] = floor_xp(state["xp"]); journey[-1]["tier"] = tier_of(state["xp"])
                         journey[-1]["upgrades_bought"] = (journey[-1]["upgrades_bought"] + " " + " ".join(bought)).strip()
                         for f in FACILITIES: journey[-1][f] = me["facilities"][f]
-                        journey[-1]["team_strength"] = round(strength(me), 2)
+                        journey[-1]["team_strength"] = round(strength(me, c), 2)
     return games, standings, journey
