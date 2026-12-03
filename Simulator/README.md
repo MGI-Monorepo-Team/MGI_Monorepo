@@ -36,6 +36,15 @@ Models 0.2 (legacy `coach.json` salary-linked bonus) and 0.3 (coach model
 without team growth) were retired in phase 2. Their old output folders and
 reports are kept as history, but they can no longer be rerun from this code.
 
+For big batches, `--no-rows` skips the game, season and journey rows and writes
+only `season_aggregates.csv` (mean, p10 and p90 per season of the player's win
+rate, strength, XP, wallet and placement). 500 runs x 15 seasons takes about
+8 seconds and under 30 MB:
+
+```bash
+python3 -m gos --runs 500 --seasons 15 --no-rows --out out_big
+```
+
 Same seed and config always give the same output. Each output folder gets a
 `run_info.json` with the seed, model version and schema version, and the report
 prints them at the top.

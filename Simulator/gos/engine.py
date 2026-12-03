@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from types import SimpleNamespace
 
 from gos import SCHEMA_VERSION
+from gos.aggregate import aggregate
 from gos.config_loader import load_repository_config
 from gos.validate import TIERS, tier_for as tier_of
 
@@ -318,7 +319,7 @@ def play_week(sim, season_id, s, week, pairs, rec):
             r = rec[i]; r["w" if won else "l"] += 1; r["pf"] += pf; r["pa"] += pa
             r["streak"] = (max(r["streak"], 0) + 1) if won else (min(r["streak"], 0) - 1)
             t, op = teams[i], teams[o]
-            sim.games.append({
+            if sim.rows: sim.games.append({
                 "schema_version": SCHEMA_VERSION, "source": "simulator", "mode": sim.mode, "seed": sim.seed,
                 "season_id": season_id, "week": week, "match_id": match_id,
                 "event_id": f"{match_id}:{t['team_id']}", "league": "MGI", "game_type": "regular",
@@ -349,7 +350,7 @@ def pay_player(sim, season_id, s, week, won):
     bought, dup_xp = spend_v04(sim.pack_rng, state, me, sim.pool)
     xp_gain += dup_xp; state["xp"] += dup_xp
     bought += buy_upgrades(state, me)
-    sim.journey.append({"mode": sim.mode, "run": sim.run_i, "season": s, "week": week, "season_id": season_id,
+    if sim.rows: sim.journey.append({"mode": sim.mode, "run": sim.run_i, "season": s, "week": week, "season_id": season_id,
                         "result": "W" if won else "L", "xp_gained": round(xp_gain, 2),
                         "total_xp": floor_xp(state["xp"]), "tier": tier_of(state["xp"]),
                         "coins_earned": coins, "wallet": state["coins"],
@@ -358,13 +359,14 @@ def pay_player(sim, season_id, s, week, won):
                         "team_strength": round(strength(me, c), 2)})
 
 
-def close_season(sim, season_id, rec):
-    """Season table rows, then the player's season-end XP and coins on their last journey row."""
+def close_season(sim, season_id, s, rec):
+    """Season table rows, then the player's season-end XP and coins on their last journey row.
+    Always records one small summary of the player's season in sim.player_seasons."""
     c, teams, me, state, journey = sim.c, sim.teams, sim.me, sim.state, sim.journey
     order = sorted(rec, key=lambda i: (-rec[i]["w"], -(rec[i]["pf"] - rec[i]["pa"]), -rec[i]["pf"], teams[i]["team_id"]))
     for place, i in enumerate(order, 1):
         r, t = rec[i], teams[i]
-        sim.standings.append({"schema_version": SCHEMA_VERSION, "source": "simulator", "mode": sim.mode, "season_id": season_id,
+        if sim.rows: sim.standings.append({"schema_version": SCHEMA_VERSION, "source": "simulator", "mode": sim.mode, "season_id": season_id,
                               "team_id": t["team_id"], "team_name": t["team_name"], "is_player_team": t is me,
                               "games_played": r["w"] + r["l"], "wins": r["w"], "losses": r["l"],
                               "standing_points": r["w"] * c["points_per_win"], "points_for": r["pf"], "points_against": r["pa"],
@@ -375,6 +377,9 @@ def close_season(sim, season_id, rec):
             sxp = apply_xp_bonuses(season_base, match_xp_multiplier(me["facilities"])) if season_base else 0
             scoins = c["coins_placement"].get(place, 0) if sim.mode == "results" else 0
             state["xp"] += sxp; state["coins"] += scoins
+            sim.player_seasons.append({"run": sim.run_i, "season": s,
+                                       "win_rate": r["w"] / (r["w"] + r["l"]), "strength": strength(me, c),
+                                       "xp": state["xp"], "wallet": state["coins"], "placement": place})
             if journey:
                 journey[-1]["season_bonus_xp"] = round(sxp, 2); journey[-1]["season_bonus_coins"] = scoins
                 journey[-1]["placement"] = place; journey[-1]["wallet"] = state["coins"]
@@ -386,12 +391,27 @@ def close_season(sim, season_id, rec):
 def run(runs, seasons, seed, mode="results", model=MODEL_VERSION, overrides=None):
     """mode results = coins from game results. mode lump = 1,200,000 at start (today).
     overrides = {setting: value} merged over a copy of CONFIG, see settings().
-    model 0.4 = coach model plus team growth (cards into the roster, coach hiring)."""
+    model 0.4 = coach model plus team growth (cards into the roster, coach hiring).
+    Returns the full rows: (games, season table, player journey)."""
+    sim = simulate(runs, seasons, seed, mode, model, overrides, rows=True)
+    return sim.games, sim.standings, sim.journey
+
+
+def run_aggregates(runs, seasons, seed, mode="results", model=MODEL_VERSION, overrides=None):
+    """Same simulation as run(), but builds no rows: returns per-season mean, p10 and p90
+    of the player's win rate, strength, XP, wallet and placement (see gos/aggregate.py)."""
+    return aggregate(simulate(runs, seasons, seed, mode, model, overrides, rows=False).player_seasons)
+
+
+def simulate(runs, seasons, seed, mode, model, overrides, rows):
+    """The simulation loop. rows=False skips every game, table and journey row; the random
+    draws and the player's season summaries are identical either way."""
     if model not in MODELS:
         raise ValueError(f"unknown model {model!r}, expected one of {MODELS}")
     c = settings(overrides)
-    sim = SimpleNamespace(c=c, mode=mode, seed=seed, pool=coach_pool(),
-                          start_coaches=c["player_start_coaches"], games=[], standings=[], journey=[])
+    sim = SimpleNamespace(c=c, mode=mode, seed=seed, rows=rows, pool=coach_pool(),
+                          start_coaches=c["player_start_coaches"], games=[], standings=[], journey=[],
+                          player_seasons=[])
     for run_i in range(1, runs + 1):
         # One stream per job, so a change in one (say, packs bought) cannot shift the others.
         setup_rng, sim.match_rng, sim.score_rng, sim.pack_rng = (random.Random(f"{seed}:{job}:{run_i}")
@@ -403,5 +423,5 @@ def run(runs, seasons, seed, mode="results", model=MODEL_VERSION, overrides=None
             rec = {i: {"w": 0, "l": 0, "pf": 0, "pa": 0, "streak": 0} for i in range(len(sim.teams))}
             for week, pairs in enumerate(round_robin(len(sim.teams), c["weeks_per_season"]), 1):
                 play_week(sim, season_id, s, week, pairs, rec)
-            close_season(sim, season_id, rec)
-    return sim.games, sim.standings, sim.journey
+            close_season(sim, season_id, s, rec)
+    return sim

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from gos import SCHEMA_VERSION, engine
+from gos.aggregate import write_aggregates_csv
 from gos.export import ValidationError, export_batch
 
 
@@ -19,6 +20,9 @@ def main(argv=None):
                     help="0.4 = team growth (packs, coach hiring); 0.2 and 0.3 were retired in phase 2")
     ap.add_argument("--out", default="out", help="output folder")
     ap.add_argument("--no-json", action="store_true", help="skip the JSON file (it gets large for big runs)")
+    ap.add_argument("--no-rows", action="store_true",
+                    help="skip game, season and journey rows (and their export); write only "
+                         "season_aggregates.csv with mean, p10 and p90 per season. For big batches.")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                     help="override a setting, value as JSON, e.g. --set coins_per_win=20000 (repeatable)")
     args = ap.parse_args(argv)
@@ -37,6 +41,31 @@ def main(argv=None):
     except ValueError as err:
         ap.error(str(err))
 
+    if args.no_rows:
+        aggs = engine.run_aggregates(args.runs, args.seasons, args.seed, args.mode, args.model, overrides)
+        files = [write_aggregates_csv(aggs, Path(args.out) / "season_aggregates.csv")]
+        summary = f"OK:{len(aggs)} season aggregate rows over {args.runs} runs (no full rows built)"
+    else:
+        files, summary = _export_rows(args, overrides, cfg)
+        if files is None:
+            return 1
+    # Run settings for the report, kept out of the CSVs so the v0.2 contract is unchanged
+    info = {"schema_version": SCHEMA_VERSION, "model_version": args.model, "seed": args.seed,
+            "mode": args.mode, "runs": args.runs, "seasons": args.seasons}
+    if overrides:
+        info["overrides"] = overrides
+    info_path = Path(args.out) / "run_info.json"
+    info_path.write_text(json.dumps(info, indent=2) + "\n")
+    files.append(info_path)
+    print(summary)
+    for f in files:
+        print(f"  wrote {f}")
+    return 0
+
+
+def _export_rows(args, overrides, cfg):
+    """Full rows: simulate, validate, write CSV (and JSON). Returns (files, summary), or
+    (None, None) when validation fails and nothing was written."""
     games, seasons, journey = engine.run(args.runs, args.seasons, args.seed, args.mode, args.model, overrides)
     try:
         files = export_batch(args.out, games, seasons, journey,
@@ -47,19 +76,8 @@ def main(argv=None):
         print(f"Validation failed, nothing written ({len(err.errors)} problems):", file=sys.stderr)
         for e in err.errors[:20]:
             print(f"  - {e}", file=sys.stderr)
-        return 1
-    # Run settings for the report, kept out of the CSVs so the v0.2 contract is unchanged
-    info = {"schema_version": SCHEMA_VERSION, "model_version": args.model, "seed": args.seed,
-            "mode": args.mode, "runs": args.runs, "seasons": args.seasons}
-    if overrides:
-        info["overrides"] = overrides
-    info_path = Path(args.out) / "run_info.json"
-    info_path.write_text(json.dumps(info, indent=2) + "\n")
-    files.append(info_path)
-    print(f"OK:{len(games)} game rows, {len(seasons)} season rows, {len(journey)} journey rows")
-    for f in files:
-        print(f"  wrote {f}")
-    return 0
+        return None, None
+    return files, f"OK:{len(games)} game rows, {len(seasons)} season rows, {len(journey)} journey rows"
 
 
 if __name__ == "__main__":
