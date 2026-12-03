@@ -11,7 +11,7 @@ from pathlib import Path
 METRICS = ("win_rate", "strength", "xp", "wallet", "placement")
 
 
-def _band(values):
+def band(values):
     """mean, p10, p90. With one run the band is just that value."""
     if len(values) == 1:
         return values[0], values[0], values[0]
@@ -29,7 +29,7 @@ def aggregate(player_seasons):
         rows = by_season[season]
         row = {"season": season, "runs": len(rows)}
         for m in METRICS:
-            row[f"{m}_mean"], row[f"{m}_p10"], row[f"{m}_p90"] = _band([r[m] for r in rows])
+            row[f"{m}_mean"], row[f"{m}_p10"], row[f"{m}_p90"] = band([r[m] for r in rows])
         out.append(row)
     return out
 

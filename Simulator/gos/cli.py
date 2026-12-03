@@ -1,11 +1,13 @@
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 from gos import SCHEMA_VERSION, engine
 from gos.aggregate import write_aggregates_csv
+from gos.config_loader import REPO_ROOT
 from gos.export import ValidationError, export_batch
 
 
@@ -51,7 +53,7 @@ def main(argv=None):
             return 1
     # Run settings for the report, kept out of the CSVs so the v0.2 contract is unchanged
     info = {"schema_version": SCHEMA_VERSION, "model_version": args.model, "seed": args.seed,
-            "mode": args.mode, "runs": args.runs, "seasons": args.seasons}
+            "mode": args.mode, "runs": args.runs, "seasons": args.seasons, "commit": git_commit()}
     if overrides:
         info["overrides"] = overrides
     info_path = Path(args.out) / "run_info.json"
@@ -61,6 +63,19 @@ def main(argv=None):
     for f in files:
         print(f"  wrote {f}")
     return 0
+
+
+def git_commit():
+    """Short commit of the code that made this output, "-dirty" if tracked files were changed,
+    "unknown" outside git."""
+    def git(*cmd):
+        return subprocess.run(["git", *cmd], cwd=REPO_ROOT, capture_output=True, text=True,
+                              timeout=10, check=True).stdout.strip()
+    try:
+        sha = git("rev-parse", "--short", "HEAD")
+        return sha + ("-dirty" if git("status", "--porcelain", "--untracked-files=no") else "")
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
 
 
 def _export_rows(args, overrides, cfg):

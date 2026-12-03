@@ -14,6 +14,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from gos.aggregate import band
 from gos.export import read_csv
 from gos.validate import TIERS, validate_batch
 
@@ -41,7 +42,15 @@ def load(folder):
 def run_line(d):
     info = d["info"]
     return (f"seed {info.get('seed', '?')}, model v{info.get('model_version', '?')}, "
-            f"schema v{info.get('schema_version', '?')}")
+            f"schema v{info.get('schema_version', '?')}, commit {info.get('commit', 'unknown')}")
+
+
+def run_count(d):
+    return len({r["run"] for r in d["player_journey"]}) or d["info"].get("runs", "?")
+
+
+def runs_note(datasets):
+    return f"(n = {' / '.join(str(run_count(d)) for d in datasets)} runs)"
 
 
 def summary_lines(d):
@@ -67,17 +76,16 @@ def summary_lines(d):
 
 
 def journey_series(journey, key):
-    """Mean and 10th to 90th percentile of a journey field at each week step, across runs."""
+    """Mean and 10th to 90th percentile of a journey field at each week step, across runs
+    (same percentile method as the season aggregates). One run gives a flat band."""
     by_run = defaultdict(list)
     for r in sorted(journey, key=lambda r: (r["run"], r["season"], r["week"])):
         by_run[r["run"]].append(r[key])
     steps = min(len(v) for v in by_run.values())
     mean, lo, hi = [], [], []
     for i in range(steps):
-        vals = sorted(v[i] for v in by_run.values())
-        mean.append(st.mean(vals))
-        lo.append(vals[int(0.1 * (len(vals) - 1))])
-        hi.append(vals[int(0.9 * (len(vals) - 1))])
+        m, p10, p90 = band([v[i] for v in by_run.values()])
+        mean.append(m); lo.append(p10); hi.append(p90)
     return list(range(1, steps + 1)), mean, lo, hi
 
 
@@ -123,7 +131,7 @@ def build(datasets, out_path, show=False):
         a.plot(xs, ys, "o-", color=c, label=f"{d['label']} actual")
     a.plot([0, 1], [0, 1], "--", color=GREY, label="perfect calibration")
     a.set(xlim=(0, 1), ylim=(0, 1), xlabel="Predicted win chance", ylabel="Actual win rate")
-    a.set_title("2. Win chance calibration (dots should sit on the line)", loc="left", fontweight="bold")
+    a.set_title(f"2. Win chance calibration (dots should sit on the line) {runs_note(datasets)}", loc="left", fontweight="bold")
     a.legend(frameon=False, fontsize=9)
 
     # 3 strength vs win rate
@@ -137,7 +145,7 @@ def build(datasets, out_path, show=False):
         a.scatter([r["team_strength"] for r in mine], [r["wins"] / r["games_played"] for r in mine], s=18, alpha=0.6, color=BLUE, label="player team")
         a.legend(frameon=False, fontsize=9)
     a.set(xlabel="Team strength", ylabel="Season win rate", ylim=(-0.02, 1.02))
-    a.set_title(f"3. Strength vs wins ({d['label']}, each dot a team-season)", loc="left", fontweight="bold")
+    a.set_title(f"3. Strength vs wins ({d['label']}, each dot a team-season) {runs_note([d])}", loc="left", fontweight="bold")
 
     # 4 to 6 journey panels
     def journey_panel(a, key_fn, title, ylabel, hlines=()):
@@ -148,8 +156,10 @@ def build(datasets, out_path, show=False):
             for r in j:
                 r["_v"] = key_fn(r)
             xs, mean, lo, hi = journey_series(j, "_v")
-            a.plot(xs, mean, color=c, lw=2, label=f"{d['label']} mean")
-            a.fill_between(xs, lo, hi, color=c, alpha=0.15, label=f"{d['label']} 10th to 90th pct")
+            many = run_count(d) != 1
+            a.plot(xs, mean, color=c, lw=2, label=f"{d['label']} mean" if many else f"{d['label']} (one run)")
+            if many:  # one run has no spread to show
+                a.fill_between(xs, lo, hi, color=c, alpha=0.15, label=f"{d['label']} 10th to 90th pct")
             weeks = d["weeks"]
             for sx in range(weeks, len(xs) + 1, weeks):
                 a.axvline(sx + 0.5, color="#EEEEEE", lw=0.8, zorder=0)
@@ -157,7 +167,7 @@ def build(datasets, out_path, show=False):
             a.axhline(yv, ls="--", color=GREY, lw=1)
             a.text(1, yv, f" {lab}", color=GREY, fontsize=8, va="bottom")
         a.set(xlabel="Week (season boundaries shaded)", ylabel=ylabel)
-        a.set_title(title, loc="left", fontweight="bold")
+        a.set_title(f"{title} {runs_note(datasets)}", loc="left", fontweight="bold")
         a.legend(frameon=False, fontsize=8)
 
     journey_panel(ax[3], lambda r: r["weight_room"] + r["film_room"] + r["rehab_center"],
@@ -172,7 +182,7 @@ def build(datasets, out_path, show=False):
         m = [g["margin"] for g in d["game_outcomes"] if g["result"] == "W"]
         a.hist(m, bins=range(1, max(m) + 2), color=c, alpha=0.5, label=f"{d['label']} (median {st.median(m):.0f})")
     a.set(xlabel="Winning margin (points)", ylabel="Games")
-    a.set_title("7. Winning margins", loc="left", fontweight="bold")
+    a.set_title(f"7. Winning margins {runs_note(datasets)}", loc="left", fontweight="bold")
     a.legend(frameon=False, fontsize=9)
 
     # 8 placement
@@ -185,7 +195,7 @@ def build(datasets, out_path, show=False):
         xs = list(range(1, n + 1))
         a.bar([x + (i - (len(datasets) - 1) / 2) * width for x in xs], [places[x] / total for x in xs], width=width, color=c, label=d["label"])
     a.set(xlabel="Final placement", ylabel="Share of seasons")
-    a.set_title("8. Where the player team finishes", loc="left", fontweight="bold")
+    a.set_title(f"8. Where the player team finishes {runs_note(datasets)}", loc="left", fontweight="bold")
     a.legend(frameon=False, fontsize=9)
 
     for a in axes.flat[1:]:
