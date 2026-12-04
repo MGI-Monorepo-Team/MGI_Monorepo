@@ -262,15 +262,31 @@ def starter_collection(team_name, tier):
 
 
 def lineup(owned):
-    """Active roster: each slot gets the best owned card for its position, a card fills one slot.
-    An empty slot is tier 0."""
+    """Active roster as card IDs: each slot gets the best owned card for its position, a card
+    fills one slot, equal tiers go by card ID. An empty slot is None."""
     by_pos = defaultdict(list)
     for uid, n in owned.items():
         if n:  # a duplicate pays XP, it is not a second copy for the lineup
-            by_pos[CARDS[uid]["position5"]].append(CARDS[uid]["cardTier"])
-    for tiers in by_pos.values():
-        tiers.sort(reverse=True)
-    return {s: (by_pos[SLOT_POS[s]].pop(0) if by_pos[SLOT_POS[s]] else 0) for s in OFFENCE_SLOTS + DEFENCE_SLOTS}
+            by_pos[CARDS[uid]["position5"]].append(uid)
+    for uids in by_pos.values():
+        uids.sort(key=lambda u: (-CARDS[u]["cardTier"], u))
+    return {s: (by_pos[SLOT_POS[s]].pop(0) if by_pos[SLOT_POS[s]] else None) for s in OFFENCE_SLOTS + DEFENCE_SLOTS}
+
+
+def lineup_tiers(cards):
+    """Tier per slot from a lineup of card IDs. An empty slot is tier 0."""
+    return {s: CARDS[uid]["cardTier"] if uid else 0 for s, uid in cards.items()}
+
+
+def set_lineup(team, owned):
+    """Pick the lineup from the owned cards: card IDs in team["lineup"], tiers in team["roster"]."""
+    team["lineup"] = lineup(owned)
+    team["roster"] = lineup_tiers(team["lineup"])
+
+
+def lineup_text(cards):
+    """Lineup for the journey CSV, e.g. "qb:HE1QB0040 rb:HE2RB0014 ... s2:" (empty slot: nothing after the colon)."""
+    return " ".join(f"{s}:{uid or ''}" for s, uid in cards.items())
 
 
 def open_pack(rng, owned, pack):
@@ -295,7 +311,7 @@ def spend_v04(rng, state, me, pool):
         pack = max(affordable, key=lambda n: PACKS[n]["cost"])
         state["coins"] -= PACKS[pack]["cost"]
         dup_xp = open_pack(rng, state["owned"], pack)
-        me["roster"] = lineup(state["owned"])
+        set_lineup(me, state["owned"])
         bought.append(f"pack:{pack}")
     for t in COACH_TYPES:
         cur = me["coaches"][t]["bonus"]
@@ -397,12 +413,12 @@ def start_run(sim, setup_rng):
     me["coaches"] = {t: coach_by_name(n, sim.pool) for t, n in sim.start_coaches.items()}
     sim.state = {"coins": 1200000 if sim.mode == "lump" else 0, "xp": 0.0}
     sim.state["owned"] = starter_collection(me["team_name"], c["player_start_roster_tier"])
-    me["roster"] = lineup(sim.state["owned"])
+    set_lineup(me, sim.state["owned"])
     if sim.ai_grows:
         for t in sim.teams:
             if t is not me:  # same start as the player: same wallet, the cards of its dealt roster
                 t["state"] = {"coins": sim.state["coins"], "xp": 0.0, "owned": roster_collection(t["team_name"], t["roster"])}
-                t["roster"] = lineup(t["state"]["owned"])
+                set_lineup(t, t["state"]["owned"])
 
 
 def play_week(sim, season_id, s, week, pairs, rec):
@@ -484,6 +500,7 @@ def close_season(sim, season_id, s, rec):
                 journey[-1]["total_xp"] = floor_xp(state["xp"]); journey[-1]["tier"] = tier_of(state["xp"])
                 for f in FACILITIES: journey[-1][f] = me["facilities"][f]
                 journey[-1]["team_strength"] = round(strength(me, c), 2)
+                journey[-1]["lineup_cards"] = lineup_text(me["lineup"])
         elif sim.ai_grows:
             season_reward(c, sim.mode, t, t["state"], shared_placement(rec, i), ai_coin_scale(c, me, t))
 

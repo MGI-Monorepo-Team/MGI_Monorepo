@@ -56,7 +56,7 @@ def _engine_roster(s):
     owned = Counter()
     for o in s["input"]["owned_cards"]:
         owned[o["card_uid"]] += o["quantity"]
-    return engine.lineup(owned)
+    return engine.lineup_tiers(engine.lineup(owned))
 
 
 @pytest.mark.parametrize("s", SCENARIOS, ids=IDS)

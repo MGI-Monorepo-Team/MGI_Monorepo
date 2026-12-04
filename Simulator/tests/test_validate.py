@@ -111,3 +111,13 @@ def test_journey_facility_cannot_go_down(journey):
 def test_journey_tier_must_match_xp(journey):
     journey[2]["tier"] = "pro"
     assert any("does not match" in e for e in check_journey(journey))
+
+
+def test_journey_lineup_with_distinct_cards_passes(journey):
+    journey[2]["lineup_cards"] = "qb:HE1QB0001 ol1:HE2OL0001 ol2:HE2OL0002 ol3:"
+    assert check_journey(journey) == []
+
+
+def test_journey_lineup_cannot_use_a_card_twice(journey):
+    journey[2]["lineup_cards"] = "qb:HE1QB0001 ol1:HE2OL0001 ol2:HE2OL0001 ol3:"
+    assert any("card HE2OL0001 is in more than one lineup slot" in e for e in check_journey(journey))

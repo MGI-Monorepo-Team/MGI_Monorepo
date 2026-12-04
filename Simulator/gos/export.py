@@ -42,13 +42,17 @@ def _coerce(value, typ, name, line):
 
 
 def read_csv(path, table):
-    """Read a CSV back into typed rows. Header must match the contract exactly."""
+    """Read a CSV back into typed rows. Header must follow the contract order; optional columns may be
+    missing (files written before they existed) and read back as None."""
     fields = {f.name: f.type for f in TABLES[table]}
     with Path(path).open(newline="") as f:
         reader = csv.DictReader(f)
-        if reader.fieldnames != columns(table):
+        header = reader.fieldnames or []
+        missing = [fl.name for fl in TABLES[table] if fl.name not in header]
+        if header != [c for c in columns(table) if c in header] or any(fl.required for fl in TABLES[table] if fl.name in missing):
             raise ValueError(f"{path}: header does not match the {table} contract")
-        return [{k: _coerce(v, fields[k], k, i) for k, v in row.items()} for i, row in enumerate(reader, start=2)]
+        return [{**{k: _coerce(v, fields[k], k, i) for k, v in row.items()}, **dict.fromkeys(missing)}
+                for i, row in enumerate(reader, start=2)]
 
 
 def export_batch(out_dir, games, seasons=(), journey=(), weeks_per_season=10, points_per_win=2, write_json=True):

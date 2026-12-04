@@ -91,6 +91,7 @@ PLAYER_JOURNEY = (
     F("season_bonus_xp", float, required=False, min=0),
     F("season_bonus_coins", int, required=False, min=0),
     F("placement", int, required=False, min=1),
+    F("lineup_cards", str, required=False),  # "slot:card_uid ..." for all 14 slots, see engine.lineup_text
 )
 
 TABLES = {

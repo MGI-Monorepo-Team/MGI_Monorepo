@@ -198,7 +198,7 @@ def test_hire_cost_matches_coaches_service():
 
 def test_starter_collection_gives_the_v03_starter_roster():
     owned = engine.starter_collection("Hellion", 2)
-    roster = engine.lineup(owned)
+    roster = engine.lineup_tiers(engine.lineup(owned))
     assert sum(owned.values()) == 14
     assert roster["qb"] == 1 and all(roster[s] == 2 for s in roster if s != "qb")
 
@@ -207,7 +207,7 @@ def test_lineup_takes_the_best_owned_card_per_position():
     owned = engine.starter_collection("Hellion", 2)
     better = next(u for u, c in engine.CARDS.items() if c["position5"] == "OL" and c["cardTier"] == 5)
     owned[better] += 1
-    roster = engine.lineup(owned)
+    roster = engine.lineup_tiers(engine.lineup(owned))
     assert sorted(roster[s] for s in ("ol1", "ol2", "ol3")) == [2, 2, 5]
 
 
@@ -239,7 +239,7 @@ def test_replacing_a_hired_coach_refunds_half_its_cost():
 
 def test_a_duplicate_card_fills_only_one_slot():
     owned = engine.Counter({next(u for u, c in engine.CARDS.items() if c["position5"] == "OL" and c["cardTier"] == 5): 3})
-    roster = engine.lineup(owned)
+    roster = engine.lineup_tiers(engine.lineup(owned))
     assert sorted(roster[s] for s in ("ol1", "ol2", "ol3")) == [0, 0, 5]
 
 
@@ -292,7 +292,7 @@ def test_roster_collection_keeps_the_dealt_tiers():
     owned = engine.roster_collection("Droid", roster)
     assert sum(owned.values()) == len(roster)
     assert all(engine.CARDS[u]["team"] == "Droid" for u in owned)
-    got = engine.lineup(owned)
+    got = engine.lineup_tiers(engine.lineup(owned))
     for pos in set(engine.SLOT_POS.values()):
         slots = [sl for sl in roster if engine.SLOT_POS[sl] == pos]
         assert sorted(got[sl] for sl in slots) == sorted(roster[sl] for sl in slots)
@@ -385,3 +385,21 @@ def test_facilities_first_buys_the_facility_before_a_pack():
 def test_bad_spend_settings_are_rejected(overrides, message):
     with pytest.raises(ValueError, match=message):
         engine.settings(overrides)
+
+
+# ---------------------------------------------------------------- task 9: card identity in the lineup
+def test_lineup_gives_card_ids_and_tiers_follow_from_them():
+    owned = engine.starter_collection("Hellion", 2)
+    cards = engine.lineup(owned)
+    placed = [u for u in cards.values() if u]
+    assert len(placed) == len(set(placed)) and all(owned[u] for u in placed)
+    assert all(engine.CARDS[u]["position5"] == engine.SLOT_POS[s] for s, u in cards.items() if u)
+    assert engine.lineup_tiers(cards) == {s: engine.CARDS[u]["cardTier"] if u else 0 for s, u in cards.items()}
+
+
+def test_season_end_rows_carry_the_lineup_cards():
+    games, seasons, journey = engine.run(2, 2, seed=7)
+    assert validate_batch(games, seasons, journey, weeks_per_season=WEEKS) == []
+    ends = [r for r in journey if r["week"] == WEEKS]
+    assert ends and all(len(r["lineup_cards"].split()) == len(engine.OFFENCE_SLOTS + engine.DEFENCE_SLOTS) for r in ends)
+    assert all("lineup_cards" not in r for r in journey if r["week"] != WEEKS)
