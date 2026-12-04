@@ -120,6 +120,10 @@ CONFIG = {
     "ai_growth_rate": 0.1,
     "ai_catch_up_gap": 10.0,
     "ai_catch_up_boost": 2.0,
+    # The player's spending habit, see SPEND_POLICIES. saver_threshold is a placeholder: the coins
+    # a "saver" always keeps (a pack costs up to 2,000, the cheapest coach about 19,000).
+    "spend_policy": "greedy",
+    "saver_threshold": 50000,
 }
 AI_GROWTH = ("none", "same_policy", "catch_up")
 
@@ -149,7 +153,9 @@ def settings(overrides=None):
         cfg[key] = value
     if cfg["ai_growth"] not in AI_GROWTH:
         raise ValueError(f"unknown ai_growth {cfg['ai_growth']!r}, expected one of {AI_GROWTH}")
-    for key in ("ai_growth_rate", "ai_catch_up_boost"):
+    if cfg["spend_policy"] not in SPEND_POLICIES:
+        raise ValueError(f"unknown spend_policy {cfg['spend_policy']!r}, expected one of {tuple(SPEND_POLICIES)}")
+    for key in ("ai_growth_rate", "ai_catch_up_boost", "saver_threshold"):
         if cfg[key] < 0:
             raise ValueError(f"setting {key!r} must be 0 or more, got {cfg[key]!r}")
     return cfg
@@ -330,11 +336,35 @@ def match_reward(c, mode, team, state, won, coin_scale=1):
     return xp_gain, coins
 
 
-def grow(rng, state, team, pool):
-    """Weekly spending: packs and coaches (spend_v04), duplicate XP, then Facilities."""
+# Weekly spending policies (player types). Same signature: (rng, state, team, pool, c) ->
+# (bought, dup_xp). Duplicate XP is added to state before Facilities, whose tier gate reads XP.
+def spend_greedy(rng, state, team, pool, c):
+    """Default: packs and coaches (spend_v04), duplicate XP, then Facilities with what is left."""
     bought, dup_xp = spend_v04(rng, state, team, pool)
     state["xp"] += dup_xp
     return bought + buy_upgrades(state, team), dup_xp
+
+
+def spend_saver(rng, state, team, pool, c):
+    """Greedy, but only with the coins above saver_threshold: the wallet never drops below it,
+    and at or under it nothing is bought."""
+    keep = min(state["coins"], c["saver_threshold"])
+    state["coins"] -= keep
+    try:
+        return spend_greedy(rng, state, team, pool, c)
+    finally:
+        state["coins"] += keep
+
+
+def spend_facilities_first(rng, state, team, pool, c):
+    """Facilities first, then packs and coaches with what is left."""
+    bought = buy_upgrades(state, team)
+    more, dup_xp = spend_v04(rng, state, team, pool)
+    state["xp"] += dup_xp
+    return bought + more, dup_xp
+
+
+SPEND_POLICIES = {"greedy": spend_greedy, "saver": spend_saver, "facilities_first": spend_facilities_first}
 
 
 def season_reward(c, mode, team, state, place, coin_scale=1):
@@ -412,14 +442,14 @@ def play_week(sim, season_id, s, week, pairs, rec):
                 # shortcut: coaches are not exclusive, two teams can hire the same one (AI setup already
                 # allows it); add a hired-coach set if the C# port or design makes coaches unique
                 match_reward(c, sim.mode, t, t["state"], won, ai_coin_scale(c, me, t))
-                grow(sim.ai_rng, t["state"], t, sim.pool)
+                spend_greedy(sim.ai_rng, t["state"], t, sim.pool, c)  # AI keeps one habit, see spend_policy
 
 
 def pay_player(sim, season_id, s, week, won):
     """After the player's game: match and training XP, coins, spending, and the journey row."""
     c, me, state = sim.c, sim.me, sim.state
     xp_gain, coins = match_reward(c, sim.mode, me, state, won)
-    bought, dup_xp = grow(sim.pack_rng, state, me, sim.pool)
+    bought, dup_xp = SPEND_POLICIES[c["spend_policy"]](sim.pack_rng, state, me, sim.pool, c)
     xp_gain += dup_xp
     if sim.rows: sim.journey.append({"mode": sim.mode, "run": sim.run_i, "season": s, "week": week, "season_id": season_id,
                         "result": "W" if won else "L", "xp_gained": round(xp_gain, 2),

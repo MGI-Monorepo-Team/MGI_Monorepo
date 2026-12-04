@@ -58,6 +58,18 @@ python3 -m gos --runs 100 --seasons 15 --no-json --set ai_growth=none --set "ai_
 python3 -m gos.report out_default --compare out_phase1_ai
 ```
 
+The player's spending habit is `spend_policy` (AI teams always spend greedily):
+
+- `greedy` (default): best affordable pack, better coaches, then Facilities.
+- `saver`: the same, but only with coins above `saver_threshold` (50,000, a
+  placeholder). The wallet never drops below it.
+- `facilities_first`: Facilities first, then packs and coaches.
+
+```bash
+python3 -m gos --runs 100 --seasons 15 --no-json --set spend_policy=saver --out out_saver
+python3 -m gos.report out_default --compare out_saver
+```
+
 For big batches, `--no-rows` skips the game, season and journey rows and writes
 only `season_aggregates.csv` (mean, p10 and p90 per season of the player's win
 rate, strength, XP, wallet and placement). 500 runs x 15 seasons takes about

@@ -1,5 +1,6 @@
 """End to end: the real engine's output must pass every contract check."""
 import copy
+import random
 
 import pytest
 
@@ -338,3 +339,49 @@ def test_ai_coin_scale_applies_the_boost_only_past_the_gap():
 def test_negative_ai_multipliers_are_rejected(key):
     with pytest.raises(ValueError, match="must be 0 or more"):
         engine.settings({key: -1.0})
+
+
+# ---------------------------------------------------------------- task 8: player types
+def _spender(coins):
+    """A rookie team with the starter roster and coaches, no Facilities, and `coins`."""
+    team = {"facilities": {f: 0 for f in engine.FACILITIES}, "roster": {},
+            "coaches": {t: engine.coach_by_name(n) for t, n in engine.CONFIG["player_start_coaches"].items()}}
+    state = {"coins": coins, "xp": 0.0, "owned": engine.starter_collection("Hellion", 2)}
+    return team, state
+
+
+def _spend(policy, coins, **settings):
+    team, state = _spender(coins)
+    cfg = engine.settings({"spend_policy": policy, **settings})
+    bought, _ = engine.SPEND_POLICIES[policy](random.Random(1), state, team, engine.coach_pool(), cfg)
+    return bought, state["coins"]
+
+
+def test_greedy_is_the_default_spend_policy():
+    assert engine.CONFIG["spend_policy"] == "greedy"
+    assert engine.run(2, 2, seed=7, overrides={"spend_policy": "greedy"}) == engine.run(2, 2, seed=7)
+
+
+def test_saver_spends_only_above_its_threshold():
+    bought, left = _spend("saver", 8000, saver_threshold=10000)
+    assert bought == [] and left == 8000                       # at or under the threshold: nothing
+    bought, left = _spend("saver", 12500, saver_threshold=10000)
+    assert bought == ["pack:gold_pack"] and left == 10500      # only the 2,500 above it is spent
+    greedy, _ = _spend("greedy", 12500)
+    assert "film_room:1" in greedy                             # greedy spends down into Facilities
+
+
+def test_facilities_first_buys_the_facility_before_a_pack():
+    greedy, _ = _spend("greedy", 8000)
+    assert greedy == ["pack:gold_pack"]                        # 6,000 left, the 8,000 Film Room is out of reach
+    first, left = _spend("facilities_first", 8000)
+    assert first == ["film_room:1"] and left == 0
+
+
+@pytest.mark.parametrize("overrides, message", [
+    ({"spend_policy": "yolo"}, "unknown spend_policy"),
+    ({"saver_threshold": -1}, "must be 0 or more"),
+])
+def test_bad_spend_settings_are_rejected(overrides, message):
+    with pytest.raises(ValueError, match=message):
+        engine.settings(overrides)
