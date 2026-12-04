@@ -58,6 +58,12 @@ python3 -m gos --runs 100 --seasons 15 --no-json --set ai_growth=none --set "ai_
 python3 -m gos.report out_default --compare out_phase1_ai
 ```
 
+The report names each folder by the settings in its `run_info.json`, e.g.
+"results v0.4, AI 10%, tier 2" against "results v0.4, AI none, tiers 1-5". Folders
+written before the settings were recorded show only the mode and model. To name
+them yourself, pass `--label` once per folder, in order:
+`python3 -m gos.report out_default --compare out_phase1_ai --label new --label "phase 1"`.
+
 The player's spending habit is `spend_policy` (AI teams always spend greedily):
 
 - `greedy` (default): best affordable pack, better coaches, then Facilities.

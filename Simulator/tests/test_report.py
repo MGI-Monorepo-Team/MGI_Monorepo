@@ -55,3 +55,30 @@ def test_report_builds_for_a_single_run(tmp_path):
     out = tmp_path / "out"
     run_sim(["--runs", "1", "--seasons", "2", "--no-json", "--out", str(out)])
     assert report([str(out)]) == 0
+
+
+def test_folders_are_labelled_by_their_settings(tmp_path):
+    from gos.report import load
+    a, b = tmp_path / "a", tmp_path / "b"
+    run_sim(["--runs", "1", "--seasons", "1", "--no-json", "--out", str(a)])
+    run_sim(["--runs", "1", "--seasons", "1", "--no-json", "--out", str(b), "--set", "ai_growth=none",
+             "--set", "ai_tiers=[1,2,3,4,5]", "--set", "spend_policy=saver"])
+    assert load(a)["label"] == "results v0.4, AI 10%, tier 2"
+    assert load(b)["label"] == "results v0.4, AI none, tiers 1-5, saver"
+    info = json.loads((a / "run_info.json").read_text())
+    del info["settings"]  # a folder from before settings were recorded
+    (a / "run_info.json").write_text(json.dumps(info))
+    assert load(a)["label"] == "results v0.4"
+
+
+def test_label_flag_names_each_folder(tmp_path, monkeypatch):
+    import gos.report as rep
+    a, b = tmp_path / "a", tmp_path / "b"
+    run_sim(["--runs", "1", "--seasons", "1", "--no-json", "--out", str(a)])
+    run_sim(["--runs", "1", "--seasons", "1", "--no-json", "--out", str(b)])
+    seen = {}
+    monkeypatch.setattr(rep, "build", lambda ds, path, show=False: seen.setdefault("labels", [d["label"] for d in ds]))
+    assert report([str(a), "--compare", str(b), "--label", "new", "--label", "old"]) == 0
+    assert seen["labels"] == ["new", "old"]
+    with pytest.raises(SystemExit):
+        report([str(a), "--label", "x", "--label", "y"])

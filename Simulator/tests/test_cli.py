@@ -13,7 +13,8 @@ def test_cli_records_seed_and_versions(tmp_path):
     info = json.loads((out / "run_info.json").read_text())
     assert info.pop("commit")  # short SHA, "-dirty" or "unknown"; checked in test_report
     assert info == {"schema_version": SCHEMA_VERSION, "model_version": MODEL_VERSION, "seed": 7,
-                    "mode": "results", "runs": 1, "seasons": 1}
+                    "mode": "results", "runs": 1, "seasons": 1,
+                    "settings": {"ai_growth": "same_policy", "ai_growth_rate": 0.1, "ai_tiers": [2], "spend_policy": "greedy"}}
 
 
 def test_cli_set_overrides_a_setting_and_records_it(tmp_path):

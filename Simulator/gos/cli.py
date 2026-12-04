@@ -53,7 +53,8 @@ def main(argv=None):
             return 1
     # Run settings for the report, kept out of the CSVs so the v0.2 contract is unchanged
     info = {"schema_version": SCHEMA_VERSION, "model_version": args.model, "seed": args.seed,
-            "mode": args.mode, "runs": args.runs, "seasons": args.seasons, "commit": git_commit()}
+            "mode": args.mode, "runs": args.runs, "seasons": args.seasons, "commit": git_commit(),
+            "settings": {k: cfg[k] for k in LABEL_SETTINGS}}  # what the report labels the folder by
     if overrides:
         info["overrides"] = overrides
     info_path = Path(args.out) / "run_info.json"
@@ -76,6 +77,9 @@ def git_commit():
         return sha + ("-dirty" if git("status", "--porcelain", "--untracked-files=no") else "")
     except (OSError, subprocess.SubprocessError):
         return "unknown"
+
+
+LABEL_SETTINGS = ("ai_growth", "ai_growth_rate", "ai_tiers", "spend_policy")
 
 
 def _export_rows(args, overrides, cfg):
