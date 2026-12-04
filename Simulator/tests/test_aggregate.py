@@ -40,3 +40,12 @@ def test_cli_no_rows_writes_only_aggregates(tmp_path):
     assert sorted(p.name for p in out.iterdir()) == ["run_info.json", "season_aggregates.csv"]
     rows = list(csv.DictReader((out / "season_aggregates.csv").open()))
     assert [r["season"] for r in rows] == ["1", "2"] and rows[0]["runs"] == "3"
+
+
+def test_aggregates_from_rows_read_back_from_csv(tmp_path):
+    from gos.export import read_csv, write_csv
+    games, _, journey = engine.run(4, 2, seed=9)
+    g = read_csv(write_csv(games, tmp_path / "g.csv", "game_outcomes"), "game_outcomes")
+    j = read_csv(write_csv(journey, tmp_path / "j.csv", "player_journey"), "player_journey")
+    assert len(player_seasons_from_rows(g, j)) == 4 * 2
+    assert aggregate(player_seasons_from_rows(g, j)) == aggregate(player_seasons_from_rows(games, journey))

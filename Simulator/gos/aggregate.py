@@ -44,7 +44,7 @@ def player_seasons_from_rows(games, journey):
             played[g["season_id"]][1] += 1
     out = []
     for r in journey:
-        if "placement" in r:  # the season-end row
+        if r.get("placement") is not None:  # the season-end row (CSV rows hold None on other weeks)
             wins, n = played[r["season_id"]]
             out.append({"run": r["run"], "season": r["season"], "win_rate": wins / n,
                         "strength": r["team_strength"], "xp": r["total_xp"], "wallet": r["wallet"],
