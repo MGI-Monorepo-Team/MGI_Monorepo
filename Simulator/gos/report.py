@@ -143,7 +143,7 @@ def build(datasets, out_path, show=False):
         a.plot(xs, ys, "o-", color=c, label=f"{d['label']} actual")
     a.plot([0, 1], [0, 1], "--", color=GREY, label="perfect calibration")
     a.set(xlim=(0, 1), ylim=(0, 1), xlabel="Predicted win chance", ylabel="Actual win rate")
-    a.set_title(f"2. Win chance calibration (dots should sit on the line) {runs_note(datasets)}", loc="left", fontweight="bold")
+    a.set_title(f"2. Win chance calibration {runs_note(datasets)}\ndots should sit on the line", loc="left", fontweight="bold")
     a.legend(frameon=False, fontsize=9)
 
     # 3 strength vs win rate
