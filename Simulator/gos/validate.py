@@ -174,6 +174,10 @@ def check_journey(journey):
                     errors.append(f"{at}: {f} level {r[f]} is above {MAX_FACILITY_LEVEL}")
             if r["tier"] != tier_for(r["total_xp"]):
                 errors.append(f"{at}: tier {r['tier']} does not match {r['total_xp']} XP")
+            if r.get("lineup_cards"):
+                cards = [slot.partition(":")[2] for slot in r["lineup_cards"].split()]
+                for uid in sorted({u for u in cards if u and cards.count(u) > 1}):
+                    errors.append(f"{at}: card {uid} is in more than one lineup slot")
             if prev:
                 if r["total_xp"] < prev["total_xp"]:
                     errors.append(f"{at}: total_xp went down")

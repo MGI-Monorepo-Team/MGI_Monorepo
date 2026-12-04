@@ -71,3 +71,19 @@ def test_json_can_be_skipped(tmp_path, batch):
     games, seasons = batch
     files = export_batch(tmp_path, games, seasons, weeks_per_season=3, write_json=False)
     assert "game_outcomes.json" not in [p.name for p in files]
+
+
+def test_old_csv_without_an_optional_column_still_reads(tmp_path, journey):
+    path = write_csv(journey, tmp_path / "j.csv", "player_journey")
+    lines = path.read_text().splitlines()
+    i = lines[0].split(",").index("lineup_cards")
+    path.write_text("\n".join(",".join(c for k, c in enumerate(l.split(",")) if k != i) for l in lines) + "\n")
+    assert read_csv(path, "player_journey")[0]["lineup_cards"] is None
+
+
+def test_csv_missing_a_required_column_is_rejected(tmp_path, journey):
+    path = write_csv(journey, tmp_path / "j.csv", "player_journey")
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join(l.split(",", 1)[1] for l in lines) + "\n")
+    with pytest.raises(ValueError, match="header does not match"):
+        read_csv(path, "player_journey")
