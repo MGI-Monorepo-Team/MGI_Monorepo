@@ -4,7 +4,7 @@ from gos.schema import check_row, columns
 def test_column_counts_match_the_spec():
     assert len(columns("game_outcomes")) == 31
     assert len(columns("season_summary")) == 16
-    assert len(columns("player_journey")) == 19
+    assert len(columns("player_journey")) == 20
 
 
 def test_valid_row_passes(game_row):
