@@ -261,6 +261,15 @@ public class ProgressionService : MonoBehaviour
 
    
     /// <summary>
+    /// How many matches a player may play per calendar day (season_rules.matches_per_day);
+    /// 0 means no limit.
+    /// </summary>
+    public int GetMatchesPerDay()
+    {
+        return _progressionConfig?.MatchesPerDay ?? ProgressionConfig.DefaultMatchesPerDay;
+    }
+
+    /// <summary>
     /// League rank ladder and promotion/relegation rules from progression.json.
     /// Null if the config is missing or invalid - then no league rank is tracked.
     /// </summary>
@@ -643,8 +652,14 @@ public class ProgressionService : MonoBehaviour
         // Null when league_ranks is missing or invalid; league rank is then simply not tracked.
         public LeagueRankConfig LeagueRanks { get; private set; }
 
+        public const int DefaultMatchesPerDay = 1;
+        public int MatchesPerDay { get; private set; }
+
         public ProgressionConfig(JSONNode configJson)
         {
+            var perDay = configJson["season_rules"]["matches_per_day"];
+            MatchesPerDay = perDay.IsNumber ? Math.Max(0, perDay.AsInt) : DefaultMatchesPerDay;
+
             RewardRules = ParseRewardRules(configJson["xp_reward_rules"]);
             LeagueRanks = ParseLeagueRanks(configJson["league_ranks"]);
 

@@ -14,6 +14,8 @@ public class SimulationFeedbackUI : MonoBehaviour
     public TextMeshProUGUI offenseText;
     public TextMeshProUGUI defenseText;
 
+    private const string PanelTitlePath = "Goals Panel/GoalsTitle";
+
     [Header("Buttons")]
     public Button btnSimNextWeek;
     public Button btnBackToHub;
@@ -68,22 +70,35 @@ public class SimulationFeedbackUI : MonoBehaviour
         RefreshUsingSeasonData();
     }
 
+    // Everything the screen shows is set here, so it reads the same whether it was opened from
+    // the hub or refreshed by its own "Sim next week" button.
     private void RefreshUsingSeasonData()
     {
         if (seasonManager == null) return;
 
-        // Show some basic info — week and current XP
         int wk = seasonManager.CurrentWeek;
         int xp_earned = seasonManager.LastXpGained;
-       
-        titleText?.SetText($"MATCH SIMULATION RESULT - WEEK {wk}");
-        xpEarnedText?.SetText($"XP Gained: {xp_earned}");
-        resultText?.SetText(seasonManager.WasLastMatchWin ? "Result: WIN" : "Result: LOSS");
+
+        if (titleText != null) titleText.SetText($"MATCH SIMULATION RESULT - WEEK {wk}");
+        if (xpEarnedText != null) xpEarnedText.SetText($"XP Gained: {xp_earned}");
         if (resultText != null)
+        {
+            resultText.SetText(seasonManager.WasLastMatchWin ? "Result: WIN" : "Result: LOSS");
             resultText.color = seasonManager.WasLastMatchWin ? Color.green : Color.red;
-        rewardText?.SetText($"Tier: {seasonManager.PlayerTier}");
+        }
+        if (rewardText != null) rewardText.SetText($"Tier: {seasonManager.CurrentTierData?.display_name}");
 
+        // The weekly simulation does not pair teams, so there is no opponent to name, and there
+        // are no stat boosts. The panel shows the season so far instead of made-up values.
+        if (opponentText != null) opponentText.gameObject.SetActive(false);
 
+        var player = seasonManager.PlayerTeam;
+        if (player?.stats == null) return;
+
+        var panelTitle = transform.Find(PanelTitlePath);
+        if (panelTitle != null) panelTitle.GetComponent<TextMeshProUGUI>()?.SetText("Season So Far:");
+        if (offenseText != null) offenseText.SetText($"\u2022 Record: {player.stats.wins} W - {player.stats.losses} L");
+        if (defenseText != null) defenseText.SetText($"\u2022 Standing: {SeasonStandings.Ordinal(seasonManager.PlayerRank)} of {seasonManager.Teams.Count}");
     }
 
     public void OnSimulateNextWeek()
@@ -105,30 +120,11 @@ public class SimulationFeedbackUI : MonoBehaviour
         // Use SeasonManager to simulate — it will fetch progression and trigger OnSeasonDataUpdated
         seasonManager.SimulateNextWeek(updatedSeason =>
         {
-            // UI update based on freshly returned season state
-            // pick an opponent (simple find first non-player)
-            var player = seasonManager.PlayerTeam;
-            var opponent = updatedSeason.teams.Find(t => !t.is_player_team);
-
-            bool playerWon = seasonManager.WasLastMatchWin;
-
-            titleText?.SetText($"MATCH SIMULATION RESULT - WEEK {updatedSeason.current_week}");
-            opponentText?.SetText(opponent != null ? $"Opponent: {opponent.team_name}" : "Opponent: -");
-            resultText?.SetText(playerWon ? "Result: WIN" : "Result: LOSS");
-            if (resultText != null)
-                resultText.color = playerWon ? Color.green : Color.red;
-
-            // xp displayed from SeasonManager progression (just updated)
-            int xp_earned = seasonManager.LastXpGained;
-            xpEarnedText?.SetText($"XP Gained: {xp_earned}");
-            int offenseBoost = Random.Range(5, 15);
-            int defenseBoost = Random.Range(3, 10);
-            offenseText?.SetText($"Offense: +{offenseBoost}%");
-            defenseText?.SetText($"Defense: +{defenseBoost}%");
+            RefreshUsingSeasonData();
 
             // update hub screen and re-enable button
             screenManager?.UpdateHubDisplay();
-            btnSimNextWeek.interactable = true;
+            btnSimNextWeek.interactable = seasonManager.CanSimulateWeek;
 
             // optionally auto-return to hub after short delay
             StartCoroutine(ReturnToHubAfterDelay(1.2f));

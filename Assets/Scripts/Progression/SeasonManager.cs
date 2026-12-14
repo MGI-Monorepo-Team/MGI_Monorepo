@@ -48,24 +48,80 @@ public class SeasonManager : MonoBehaviour
 
         uiController = FindObjectOfType<ProgressionUIController>();
 
-        // Create a new season from backend
-        var teamNames = new List<string> { "Jets", "Hawks", "Sharks", "Bears", "Lions", "Giants", "Eagles" };
-        backend.CreateSeason(teamNames, "YOU", data =>
-        {
-            seasonData = data;
-
-            // Notify UI that data is ready
-            OnSeasonDataUpdated?.Invoke();
-            uiController?.OnSeasonDataReady();
-        });
+        ResumeOrCreateSeason();
     }
 
     // --- Exposed Properties ---
     public int CurrentWeek => seasonData?.current_week ?? 0;
     public int TotalWeeks => seasonData?.total_weeks ?? 0;
 
+    /// <summary>
+    /// Whether a match can be played now: today's match is unused, and either the season has
+    /// weeks left or (with a daily limit) the next season is due.
+    /// </summary>
     public bool CanSimulateWeek =>
-        seasonData != null && seasonData.current_week < seasonData.total_weeks;
+        seasonData != null && !PlayedTodaysMatches && (!IsSeasonComplete || MatchesPerDay > 0);
+
+    public bool IsSeasonComplete => seasonData != null && seasonData.current_week >= seasonData.total_weeks;
+
+    /// <summary>True once today's matches are used up (never, if there is no daily limit).</summary>
+    public bool PlayedTodaysMatches
+    {
+        get
+        {
+            var playerId = PlayerTeam?.player_id;
+            return MatchesPerDay > 0 && !string.IsNullOrEmpty(playerId)
+                && SeasonSchedule.Load(playerId).MatchesPlayedOn(Now()) >= MatchesPerDay;
+        }
+    }
+
+    private int MatchesPerDay => progressionService != null ? progressionService.GetMatchesPerDay() : 0;
+
+    /// <summary>The current time; replaced in tests to move between days.</summary>
+    public Func<DateTime> Now = () => DateTime.Now;
+
+    private static readonly string[] OpponentNames = { "Jets", "Hawks", "Sharks", "Bears", "Lions", "Giants", "Eagles" };
+
+    /// <summary>
+    /// Picks up the player's saved season. A new one starts when there is none, or when the
+    /// saved one is finished - but not on the day of its last match, so the final table stays
+    /// up until the next match is available.
+    /// </summary>
+    public void ResumeOrCreateSeason()
+    {
+        string playerId = PlayerIdProvider.Get();
+        var saved = backend.LoadSeason(SeasonSchedule.Load(playerId).current_season_id);
+        seasonData = saved;
+
+        if (saved == null || (IsSeasonComplete && !PlayedTodaysMatches))
+        {
+            CreateNewSeason();
+            return;
+        }
+
+        NotifySeasonReady();
+    }
+
+    private void CreateNewSeason()
+    {
+        backend.CreateSeason(new List<string>(OpponentNames), "YOU", data =>
+        {
+            seasonData = data;
+
+            var playerId = PlayerTeam.player_id;
+            var schedule = SeasonSchedule.Load(playerId);
+            schedule.current_season_id = data.season_id;
+            schedule.Save(playerId);
+
+            NotifySeasonReady();
+        });
+    }
+
+    private void NotifySeasonReady()
+    {
+        OnSeasonDataUpdated?.Invoke();
+        uiController?.OnSeasonDataReady();
+    }
 
     public List<TeamSaveData> Teams => seasonData?.teams ?? new List<TeamSaveData>();
     public TeamSaveData PlayerTeam => seasonData?.teams?.FirstOrDefault(t => t.is_player_team);
@@ -113,6 +169,9 @@ public class SeasonManager : MonoBehaviour
             return string.IsNullOrEmpty(playerId) ? null : progressionService?.GetLeagueRank(playerId);
         }
     }
+
+    /// <summary>The league ladder and promotion/relegation rules. Null if unavailable.</summary>
+    public LeagueRankConfig LeagueRankRules => progressionService?.GetLeagueRankConfig();
 
     /// <summary>Display name of the league rank (for example "Silver"); empty if unavailable.</summary>
     public string PlayerLeagueRank => progressionService?.GetLeagueRankDisplayName(PlayerLeagueRankKey) ?? string.Empty;
@@ -260,15 +319,29 @@ public class SeasonManager : MonoBehaviour
 
         if (!CanSimulateWeek)
         {
-            Debug.LogWarning($"Cannot simulate week: season complete ({CurrentWeek}/{TotalWeeks} weeks played).");
+            Debug.LogWarning(PlayedTodaysMatches
+                ? "Cannot simulate week: today's match has been played."
+                : $"Cannot simulate week: season complete ({CurrentWeek}/{TotalWeeks} weeks played).");
             return;
         }
+
+        // The game was left open past the day a season ended: move on to the next one.
+        if (IsSeasonComplete) CreateNewSeason();
 
         // Simulate the week asynchronously
         backend.SimulateWeek(seasonData, updatedData =>
         {
             seasonData = updatedData;
             Debug.Log($"✅ Week {seasonData.current_week} simulated.");
+
+            // Before the UI is told, so it already sees today's match as used.
+            var playerId = PlayerTeam?.player_id;
+            if (!string.IsNullOrEmpty(playerId))
+            {
+                var schedule = SeasonSchedule.Load(playerId);
+                schedule.RecordMatch(Now());
+                schedule.Save(playerId);
+            }
             
             // Notify UI
             OnSeasonDataUpdated?.Invoke();
