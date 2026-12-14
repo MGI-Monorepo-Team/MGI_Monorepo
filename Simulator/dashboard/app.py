@@ -81,7 +81,7 @@ first = res["a"] if is_compare else res
 s = first["info"]["settings"]
 
 named = [("Setup A", res["a"]), ("Setup B", res["b"])] if is_compare else [("", res)]
-title, download = st.columns([6, 1], vertical_alignment="center")
+title, download = st.columns([5, 1], vertical_alignment="center")
 title.markdown('<h1 class="page-title">Game Outcome Simulator</h1>', unsafe_allow_html=True)
 with download:
     data.download_menu(named)
