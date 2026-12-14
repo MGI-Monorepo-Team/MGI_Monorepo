@@ -398,7 +398,7 @@ public class CoachHiringMarket : MonoBehaviour
 
         if (IsSlotOccupied(dbCoach1.coach_type))
         {
-            Debug.LogWarning($"[CoachHiringMarket] A {GetCoachTypeDisplayName(dbCoach1.coach_type)} coach slot is already filled — fire the current coach first.");
+            ConfirmReplaceAndHire(dbCoach1);
             return;
         }
 
@@ -423,7 +423,7 @@ public class CoachHiringMarket : MonoBehaviour
 
         if (IsSlotOccupied(dbCoach2.coach_type))
         {
-            Debug.LogWarning($"[CoachHiringMarket] A {GetCoachTypeDisplayName(dbCoach2.coach_type)} coach slot is already filled — fire the current coach first.");
+            ConfirmReplaceAndHire(dbCoach2);
             return;
         }
 
@@ -436,6 +436,45 @@ public class CoachHiringMarket : MonoBehaviour
         {
             Debug.LogWarning($"[CoachHiringMarket] Failed to hire {dbCoach2.coach_name} — insufficient funds or invalid coach.");
         }
+    }
+
+    // Option 1: hiring into a filled slot asks first, then fires the current coach (normal refund) and hires.
+    private void ConfirmReplaceAndHire(CoachDatabaseRecord newCoach)
+    {
+        string type = newCoach.coach_type;
+        string typeName = GetCoachTypeDisplayName(type);
+
+        if (!CoachesService.TryGetFireRefundPreview(type, out var currentName, out int refund, CoachesService.LocalPlayerId))
+        {
+            Debug.LogWarning($"[CoachHiringMarket] Could not read the current {typeName} coach.");
+            return;
+        }
+
+        int hireCost = Mathf.RoundToInt(newCoach.salary * 1_000_000f / 52f);
+        var wallet = new EconomyService().GetWallet(CoachesService.LocalPlayerId);
+        long coins = wallet != null ? wallet.coins : 0;
+        bool canAfford = coins + refund >= hireCost;
+
+        string Fmt(long v) => v.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        string message = canAfford
+            ? $"Replace {currentName} with {newCoach.coach_name}?\n\n{currentName} will be fired and you get {Fmt(refund)} coins back.\n{newCoach.coach_name} costs {Fmt(hireCost)} coins."
+            : $"You can't afford {newCoach.coach_name}.\n\nHiring costs {Fmt(hireCost)} coins. You have {Fmt(coins)} plus a {Fmt(refund)} coin refund from firing {currentName}.";
+
+        CoachConfirmPopup.Show(transform, $"Replace {typeName} Coach", message, canAfford, () =>
+        {
+            if (!CoachesService.FireCoach(type, CoachesService.LocalPlayerId))
+            {
+                Debug.LogWarning($"[CoachHiringMarket] Could not fire {currentName}; hire cancelled.");
+                return;
+            }
+
+            if (CoachesService.TryHireCoach(teamId, newCoach.coach_id, out var hired, CoachesService.LocalPlayerId))
+                Debug.Log($"[CoachHiringMarket] Replaced {currentName} with {hired.coach_name}.");
+            else
+                Debug.LogError($"[CoachHiringMarket] Fired {currentName} but hiring {newCoach.coach_name} failed.");
+
+            UpdateBudgetDisplay();
+        });
     }
 
     public CoachDatabaseRecord GetCoach(int slot) => slot == 1 ? dbCoach1 : dbCoach2;
