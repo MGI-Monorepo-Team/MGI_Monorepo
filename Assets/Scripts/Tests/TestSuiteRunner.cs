@@ -103,6 +103,13 @@ public static class TestSuiteRunner
             },
             new SuiteDefinition
             {
+                Name = "facilities-xp-gate",
+                Subsystem = "Facilities XP gate x Progression and Coaches",
+                Description = "XP caps on facility upgrades: gate thresholds, blocked upgrades, grandfathered levels, fallbacks, tier names ignored, career XP, and facility/coach XP boosts that change when a gate is reached.",
+                Run = FacilitiesXpGateIntegrationTests.RunSuite
+            },
+            new SuiteDefinition
+            {
                 Name = "progression-ccas",
                 Subsystem = "CCAS -> Progression and Economy",
                 Description = "Pack purchase cost gating, duplicate-card XP, and event idempotency.",

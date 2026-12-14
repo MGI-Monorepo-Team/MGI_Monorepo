@@ -12,7 +12,6 @@ public class FacilitiesService
     private const string FacilitiesConfigFileName = "facilities_config.json";
     private const string PlayerFacilitiesFileName = "player_facilities.json";
     private const string UpgradeFacilitySpendSource = "upgrade_facility";
-    private const string DefaultTier = "rookie";
 
     private readonly EconomyService _economy = new EconomyService();
     private FacilitiesConfigRoot _configCache;
@@ -74,12 +73,12 @@ public class FacilitiesService
             return false;
         }
 
-        int tierMaxLevel = GetMaxFacilityLevelForPlayerTier(playerId);
-        if (nextLevel > tierMaxLevel)
+        int xpMaxLevel = GetMaxFacilityLevelForPlayerXp(playerId);
+        if (nextLevel > xpMaxLevel)
         {
             Debug.LogWarning(
                 $"FacilitiesService.TryUpgradeFacility: '{facilityTypeId}' level {nextLevel} exceeds " +
-                $"the max level ({tierMaxLevel}) allowed by {playerId}'s current Progression tier.");
+                $"the max level ({xpMaxLevel}) allowed at {GetPlayerXp(playerId)} XP.");
             newState = progress;
             return false;
         }
@@ -107,7 +106,7 @@ public class FacilitiesService
 
     /// <summary>
     /// Checks whether an upgrade would be allowed without attempting it or spending coins -
-    /// for the UI to show the right message (tier-gated vs. insufficient funds vs. max level)
+    /// for the UI to show the right message (XP-gated vs. insufficient funds vs. max level)
     /// before the player clicks Confirm. blockReason is null when the upgrade is allowed.
     /// </summary>
     public bool CanUpgradeFacility(string playerId, string facilityTypeId, out string blockReason)
@@ -138,11 +137,10 @@ public class FacilitiesService
         }
 
         int nextLevel = progress.level + 1;
-        int tierMaxLevel = GetMaxFacilityLevelForPlayerTier(playerId);
-        if (nextLevel > tierMaxLevel)
+        int xpMaxLevel = GetMaxFacilityLevelForPlayerXp(playerId);
+        if (nextLevel > xpMaxLevel)
         {
-            string tierDisplayName = GetTierDisplayName(GetPlayerTier(playerId));
-            blockReason = $"Reach a higher Progression tier than {tierDisplayName} to upgrade this room further.";
+            blockReason = BuildXpGateReason(playerId, nextLevel);
             return false;
         }
 
@@ -150,34 +148,45 @@ public class FacilitiesService
     }
 
     /// <summary>
-    /// The highest facility level the player's current Progression tier allows,
-    /// from facilities_config.json's tier_upgrade_gates. Unknown/missing tiers or
-    /// a missing gate config default to allowing every level (no gate).
+    /// The highest facility level the player's XP allows, from facilities_config.json's
+    /// xp_upgrade_gates (each gate: the XP needed, and the max level it unlocks). Gates are
+    /// keyed on XP, not Progression tier names, so adding or renaming tiers never changes
+    /// Facilities. A missing or empty gate list means no gate.
     /// </summary>
-    public int GetMaxFacilityLevelForPlayerTier(string playerId)
+    public int GetMaxFacilityLevelForPlayerXp(string playerId)
     {
-        var root = LoadFacilitiesConfigRoot();
-        var gates = root?.tier_upgrade_gates;
-        if (gates == null || gates.Count == 0)
+        var gates = LoadXpUpgradeGates();
+        if (gates == null)
         {
             return int.MaxValue;
         }
 
-        string tier = GetPlayerTier(playerId);
-        if (gates.TryGetValue(tier, out var maxLevel))
+        float xp = GetPlayerXp(playerId);
+        int cap = 1;
+        foreach (var gate in gates)
         {
-            return maxLevel;
+            if (gate != null && xp >= gate.min_xp)
+            {
+                cap = Mathf.Max(cap, gate.max_level);
+            }
         }
 
-        return int.MaxValue;
+        return cap;
+    }
+
+    private List<XpUpgradeGate> LoadXpUpgradeGates()
+    {
+        var gates = LoadFacilitiesConfigRoot()?.xp_upgrade_gates;
+        return gates == null || gates.Count == 0 ? null : gates;
     }
 
     /// <summary>
-    /// Reads the player's current Progression tier directly from progression_state.json,
-    /// the same direct-file-read pattern used elsewhere in Facilities - avoids depending
-    /// on ProgressionService.Instance, which only exists once the CCAS scene has loaded.
+    /// Reads the player's XP directly from progression_state.json, the same direct-file-read
+    /// pattern used elsewhere in Facilities - avoids depending on ProgressionService.Instance,
+    /// which only exists once the CCAS scene has loaded. Uses career_xp when Progression
+    /// provides it, otherwise current_xp. A missing or unreadable file counts as 0 XP.
     /// </summary>
-    private string GetPlayerTier(string playerId)
+    private float GetPlayerXp(string playerId)
     {
         string id = string.IsNullOrWhiteSpace(playerId) ? PlayerIdProvider.Get() : playerId;
 
@@ -186,41 +195,34 @@ public class FacilitiesService
             var statePath = FilePathResolver.GetProgressionPath(id, "progression_state.json");
             if (!File.Exists(statePath))
             {
-                return DefaultTier;
+                return 0f;
             }
 
             var state = JObject.Parse(File.ReadAllText(statePath));
-            return state.Value<string>("current_tier") ?? DefaultTier;
+            float? careerXp = state.Value<float?>("career_xp");
+            return Mathf.Max(0f, careerXp ?? state.Value<float?>("current_xp") ?? 0f);
         }
         catch (Exception ex)
         {
-            Debug.LogWarning($"FacilitiesService.GetPlayerTier: failed to read progression state for {id}: {ex.Message}");
-            return DefaultTier;
+            Debug.LogWarning($"FacilitiesService.GetPlayerXp: failed to read progression state for {id}: {ex.Message}");
+            return 0f;
         }
     }
 
-    private string GetTierDisplayName(string tierKey)
+    private string BuildXpGateReason(string playerId, int nextLevel)
     {
-        var configPath = Path.Combine(Application.streamingAssetsPath, "Progression", "progression.json");
-        if (!File.Exists(configPath))
+        var unlockingGate = LoadXpUpgradeGates()?
+            .Where(g => g != null && g.max_level >= nextLevel)
+            .OrderBy(g => g.min_xp)
+            .FirstOrDefault();
+
+        if (unlockingGate == null)
         {
-            return tierKey;
+            return $"This room can't be upgraded to level {nextLevel} yet.";
         }
 
-        try
-        {
-            var tiers = JObject.Parse(File.ReadAllText(configPath))["tier_progression"] as JObject;
-            if (tiers != null && tiers.TryGetValue(tierKey, out var tierToken))
-            {
-                return tierToken.Value<string>("display_name") ?? tierKey;
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.LogWarning($"FacilitiesService.GetTierDisplayName: failed to read progression config: {ex.Message}");
-        }
-
-        return tierKey;
+        return $"Reach {XpFormat.ToDisplay(unlockingGate.min_xp)} XP to upgrade this room to level {nextLevel} " +
+               $"(you have {XpFormat.ToDisplay(GetPlayerXp(playerId))} XP).";
     }
 
     private void PublishUpgradeFacilityEvent(
@@ -743,8 +745,15 @@ public class FacilitiesService
 public class FacilitiesConfigRoot
 {
     public string schema_version = "1.0";
-    public Dictionary<string, int> tier_upgrade_gates;
+    public List<XpUpgradeGate> xp_upgrade_gates;
     public List<FacilityDefinition> facility_definitions;
+}
+
+[System.Serializable]
+public class XpUpgradeGate
+{
+    public float min_xp;
+    public int max_level;
 }
 
 [System.Serializable]

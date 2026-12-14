@@ -1,11 +1,11 @@
 {
   "schema_version": "1.0",
-  "tier_upgrade_gates": {
-    "rookie": 2,
-    "pro": 3,
-    "all_star": 4,
-    "legend": 5
-  },
+  "xp_upgrade_gates": [
+    { "min_xp": 0, "max_level": 2 },
+    { "min_xp": 1250, "max_level": 3 },
+    { "min_xp": 2500, "max_level": 4 },
+    { "min_xp": 4500, "max_level": 5 }
+  ],
   "facility_definitions": [
     {
       "facility_type_id": "weight_room",

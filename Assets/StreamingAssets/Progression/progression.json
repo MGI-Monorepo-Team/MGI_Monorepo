@@ -18,17 +18,17 @@
       "unlock_features": ["basic_training", "match_participation"]
     },
     "pro": {
-      "min_xp": 50,
+      "min_xp": 1250,
       "display_name": "Pro",
       "unlock_features": ["advanced_training", "team_selection"]
     },
     "all_star": {
-      "min_xp": 100,
+      "min_xp": 2500,
       "display_name": "All-Star",
       "unlock_features": ["elite_training", "captain_roles"]
     },
     "legend": {
-      "min_xp": 150,
+      "min_xp": 4500,
       "display_name": "Legend",
       "unlock_features": ["legendary_training", "mentorship_program"]
     }

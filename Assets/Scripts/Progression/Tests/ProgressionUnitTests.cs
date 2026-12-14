@@ -361,7 +361,7 @@ public static class ProgressionUnitTests
 
     // A save's stored tier can disagree with its own XP (thresholds changed since it was written,
     // or it was edited by hand). Loading it must correct the tier, and write the correction back
-    // because Facilities reads progression_state.json directly for its upgrade gate.
+    // because other systems read progression_state.json directly (Facilities reads its XP).
     private static void Test_LoadingSave_ReconcilesStaleTier(ProgressionService progression)
     {
         var tiers = SortedTiers(progression);
@@ -375,9 +375,12 @@ public static class ProgressionUnitTests
         AssertEqual(top.Key, ReadStoredTier(TestPlayerId), "StaleTier: the correction is written back to progression_state.json");
 
         var gatesPath = Path.Combine(Application.streamingAssetsPath, "Facilities", "facilities_config.json");
-        int expectedGate = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(gatesPath))["tier_upgrade_gates"].Value<int>(top.Key);
-        AssertEqual(expectedGate, new FacilitiesService().GetMaxFacilityLevelForPlayerTier(TestPlayerId),
-            "StaleTier: Facilities' upgrade gate sees the corrected tier");
+        var gates = (Newtonsoft.Json.Linq.JArray)Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(gatesPath))["xp_upgrade_gates"];
+        int expectedGate = 0;
+        foreach (var gate in gates)
+            if (top.Value.min_xp >= (float)gate["min_xp"]) expectedGate = Mathf.Max(expectedGate, (int)gate["max_level"]);
+        AssertEqual(expectedGate, new FacilitiesService().GetMaxFacilityLevelForPlayerXp(TestPlayerId),
+            "StaleTier: Facilities' upgrade gate allows the level the saved XP unlocks");
 
         // Stored tier too high for the XP (thresholds were raised): it drops, consistently.
         WriteStoredProgression(TestPlayerId, 0, top.Key);
@@ -1496,9 +1499,9 @@ public static class ProgressionUnitTests
         AssertEqual(1.03f, multiplier, "InsufficientFunds: multiplier unchanged at baseline (level-1)");
     }
 
-    // Tier gate (facilities_config.json "tier_upgrade_gates": rookie 2, pro 3, all_star 4,
-    // legend 5). FacilitiesService reads the tier straight from progression_state.json, so
-    // this drives the tier through the real ProgressionService (AddXp) rather than writing
+    // Upgrade gate (facilities_config.json "xp_upgrade_gates", whose thresholds line up with
+    // the tier thresholds). FacilitiesService reads XP straight from progression_state.json, so
+    // this drives XP through the real ProgressionService (AddXp) rather than writing
     // the file by hand - that is the Progression -> Facilities link the gate depends on.
     private static void Test_TierGate_RookieCannotUpgradePastLevel2_ProUnlocksLevel3(
         ProgressionService progression, FacilitiesService facilities, EconomyService economy)
@@ -1508,7 +1511,7 @@ public static class ProgressionUnitTests
         economy.AddCurrency(gatePlayer, 10_000_000, 0, "integration_test_seed");
 
         AssertEqual("rookie", progression.GetState(gatePlayer).current_tier, "TierGate: fresh player starts as rookie");
-        AssertEqual(2, facilities.GetMaxFacilityLevelForPlayerTier(gatePlayer), "TierGate: rookie max facility level is 2");
+        AssertEqual(2, facilities.GetMaxFacilityLevelForPlayerXp(gatePlayer), "TierGate: rookie max facility level is 2");
 
         // Rookie: level 1 -> 2 is allowed.
         bool toLevel2 = facilities.TryUpgradeFacility(gatePlayer, facility, out var level2State);
@@ -1519,8 +1522,8 @@ public static class ProgressionUnitTests
         int coinsBefore = economy.GetWallet(gatePlayer, createIfMissing: false).coins;
         bool canUpgrade = facilities.CanUpgradeFacility(gatePlayer, facility, out string blockReason);
         Assert(!canUpgrade, "TierGate: CanUpgradeFacility reports a rookie blocked at level 3");
-        Assert(!string.IsNullOrEmpty(blockReason) && blockReason.Contains("Rookie"),
-            $"TierGate: block reason names the current tier (got '{blockReason}')");
+        Assert(!string.IsNullOrEmpty(blockReason) && blockReason.Contains($"{TierMinXp(progression, "pro")} XP"),
+            $"TierGate: block reason names the XP needed (got '{blockReason}')");
 
         bool toLevel3Rookie = facilities.TryUpgradeFacility(gatePlayer, facility, out var blockedState);
         Assert(!toLevel3Rookie, "TierGate: rookie cannot upgrade Film Room past level 2");
@@ -1545,7 +1548,7 @@ public static class ProgressionUnitTests
         // Reaching the pro threshold crosses into pro - level 3 opens.
         progression.AddXp(gatePlayer, 1, "unit_test", Guid.NewGuid().ToString());
         AssertEqual("pro", progression.GetState(gatePlayer).current_tier, $"TierGate: {proMin} XP is pro");
-        AssertEqual(3, facilities.GetMaxFacilityLevelForPlayerTier(gatePlayer), "TierGate: pro max facility level is 3");
+        AssertEqual(3, facilities.GetMaxFacilityLevelForPlayerXp(gatePlayer), "TierGate: pro max facility level is 3");
         Assert(facilities.CanUpgradeFacility(gatePlayer, facility, out _), "TierGate: CanUpgradeFacility allows level 3 once pro");
 
         bool toLevel3Pro = facilities.TryUpgradeFacility(gatePlayer, facility, out var level3State);
