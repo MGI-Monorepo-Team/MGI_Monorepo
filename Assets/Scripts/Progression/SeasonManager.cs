@@ -114,6 +114,9 @@ public class SeasonManager : MonoBehaviour
         }
     }
 
+    /// <summary>The league ladder and promotion/relegation rules. Null if unavailable.</summary>
+    public LeagueRankConfig LeagueRankRules => progressionService?.GetLeagueRankConfig();
+
     /// <summary>Display name of the league rank (for example "Silver"); empty if unavailable.</summary>
     public string PlayerLeagueRank => progressionService?.GetLeagueRankDisplayName(PlayerLeagueRankKey) ?? string.Empty;
 

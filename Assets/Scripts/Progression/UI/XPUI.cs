@@ -27,7 +27,19 @@ using TMPro;
         // colliding with its neighbors.
         [SerializeField] private float chartValueFontSize = 20f;
         private const float ChartValueLabelHeight = 26f;
-        private const float ChartIndexLabelHeight = 18f;
+        private const float ChartIndexLabelHeight = 24f;
+        // 10pt made the "W3" labels unreadable in the pixel font.
+        private const float ChartIndexLabelFontSize = 18f;
+
+        // The three lines under the history, which used to be fixed scene text. If left
+        // unassigned they are found by name next to currentXPText.
+        public TextMeshProUGUI nextTierText;
+        public TextMeshProUGUI unlocksText;
+        public TextMeshProUGUI tiersReachedText;
+
+        // As many bar columns as the chart area holds. Career XP spans seasons, so without a
+        // limit the newest weeks ran off the right-hand edge.
+        public const int MaxChartWeeks = 16;
 
         private bool _showingChart;
 
@@ -227,7 +239,8 @@ using TMPro;
 
             // Bar heights use the full-precision weekly total so proportions stay accurate;
             // only the printed labels are rounded to whole numbers.
-            var weekTotals = TotalsByWeek(entries);
+            var allWeeks = TotalsByWeek(entries);
+            var weekTotals = allWeeks.Skip(Mathf.Max(0, allWeeks.Count - MaxChartWeeks)).ToList();
             float maxGain = Mathf.Max(1f, weekTotals.Max(t => Mathf.Abs(t.Value)));
             float barAreaHeight = Mathf.Max(10f, chartRowHeight - ChartValueLabelHeight - ChartIndexLabelHeight);
 
@@ -283,7 +296,7 @@ using TMPro;
                 // The week number matches the list view's "Week N" labels (both come from
                 // WeekNumbers) - per the reviewed spec, the chart's bars are grouped by week.
                 CreateChartLabel(columnRt, "WeekLabel", $"W{week}",
-                    Vector2.zero, ChartIndexLabelHeight, 10, new Color(1f, 1f, 1f, 0.7f));
+                    Vector2.zero, ChartIndexLabelHeight, ChartIndexLabelFontSize, new Color(1f, 1f, 1f, 0.7f));
             }
         }
 
@@ -328,8 +341,64 @@ using TMPro;
             }
         }
 
+        /// <summary>
+        /// The lines under the XP history: the next tier and its XP, what it unlocks (or, on the
+        /// top tier, what the current one did), and how many tiers have been reached. All from
+        /// progression.json. False if the tier is unknown.
+        /// </summary>
+        public static bool DescribeTiers(IReadOnlyDictionary<string, TierData> tiers, string currentTierKey,
+            out string nextTier, out string unlocks, out string reached)
+        {
+            nextTier = unlocks = reached = null;
+            if (tiers == null || string.IsNullOrEmpty(currentTierKey) || !tiers.TryGetValue(currentTierKey, out var current))
+                return false;
+
+            var next = tiers.Values.Where(t => t.min_xp > current.min_xp).OrderBy(t => t.min_xp).FirstOrDefault();
+            nextTier = next != null ? $"Next Tier: {next.display_name} at {next.min_xp} XP" : "Highest Tier Reached";
+
+            var features = (next ?? current).unlock_features;
+            unlocks = features == null || features.Count == 0
+                ? string.Empty
+                : (next != null ? "Unlocks: " : "Unlocked: ") + string.Join(", ", features.Select(f => f.Replace('_', ' ')));
+
+            reached = $"Tiers Reached: {tiers.Values.Count(t => t.min_xp <= current.min_xp)} of {tiers.Count}";
+            return true;
+        }
+
+        private void UpdateTierLines(PlayerProgressionState state)
+        {
+            var screen = currentXPText != null ? currentXPText.transform.parent : null;
+            if (nextTierText == null) nextTierText = FindText(screen, "Goals Panel/GoalsTitle");
+            if (unlocksText == null) unlocksText = FindText(screen, "Goals Panel/GoalsList");
+            if (tiersReachedText == null) tiersReachedText = FindText(screen, "GoalsList (1)");
+
+            var service = ProgressionService.Instance;
+            if (service == null) return;
+
+            if (!DescribeTiers(service.GetAllTiers(), state?.current_tier ?? "rookie",
+                    out var nextTier, out var unlocks, out var reached))
+                return;
+
+            if (nextTierText != null) nextTierText.text = nextTier;
+            if (unlocksText != null)
+            {
+                // One line: wrapped, the top tier's list ran into the line below it.
+                unlocksText.textWrappingMode = TextWrappingModes.NoWrap;
+                unlocksText.text = unlocks;
+            }
+            if (tiersReachedText != null) tiersReachedText.text = reached;
+        }
+
+        private static TextMeshProUGUI FindText(Transform screen, string path)
+        {
+            var found = screen != null ? screen.Find(path) : null;
+            return found != null ? found.GetComponent<TextMeshProUGUI>() : null;
+        }
+
         private void UpdateHeader(PlayerProgressionState state)
         {
+            UpdateTierLines(state);
+
             if (currentXPText == null) return;
             int xp = XpFormat.ToDisplay(state?.current_xp ?? 0f);
             string tier = state?.current_tier ?? "rookie";
@@ -375,7 +444,8 @@ using TMPro;
             if (lower.Contains("loss")) return "Match Loss";
             if (lower.Contains("win")) return "Match Win";
 
-            // Fallback: just Capitalize the raw string if it's something else
-            return char.ToUpper(sourceRaw[0]) + sourceRaw.Substring(1);
+            // Fallback: the raw key as words, so "season_reward" reads "Season Reward".
+            return string.Join(" ", sourceRaw.Split(new[] { '_' }, System.StringSplitOptions.RemoveEmptyEntries)
+                .Select(word => char.ToUpper(word[0]) + word.Substring(1)));
         }
     }

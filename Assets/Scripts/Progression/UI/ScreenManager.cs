@@ -34,6 +34,10 @@ public class ScreenManager : MonoBehaviour
     public TextMeshProUGUI rewardsLineText;
     private const string RewardsLineObjectName = "RewardsLine";
 
+    // The hub's "Current Goals" list, found the same way as the rewards line.
+    public TextMeshProUGUI goalsText;
+    private const string GoalsListPath = "Goals Panel/GoalsList";
+
 
 
     [Header("Optional References (if available)")]
@@ -157,12 +161,79 @@ public class ScreenManager : MonoBehaviour
         if (tiers == null || string.IsNullOrEmpty(currentTierKey) || !tiers.TryGetValue(currentTierKey, out var current))
             return null;
 
-        var next = tiers.Values.Where(t => t.min_xp > current.min_xp).OrderBy(t => t.min_xp).FirstOrDefault();
+        var next = NextTier(tiers, currentTierKey);
         string progress = next != null
             ? $"Next: {next.display_name} @ {next.min_xp}"
             : "highest tier reached";
 
         return $"Progress Rewards: {current.display_name} Tier ({progress})";
+    }
+
+    /// <summary>
+    /// "XP: 30 / 50" - career XP against the next tier's threshold, or just "XP: 180" once the
+    /// top tier is reached. This used to be a fixed "/1000" that matched no threshold.
+    /// </summary>
+    public static string DescribeXp(IReadOnlyDictionary<string, TierData> tiers, string currentTierKey, int xp)
+    {
+        var next = NextTier(tiers, currentTierKey);
+        return next != null ? $"XP: {xp} / {next.min_xp}" : $"XP: {xp}";
+    }
+
+    /// <summary>
+    /// The hub's "Current Goals": what moves the player up (or keeps them) in the league this
+    /// season, and how much career XP the next tier still needs. Built only from rules in
+    /// progression.json; a line is left out if its rules are unavailable. Null if both are.
+    /// </summary>
+    public static string DescribeGoals(IReadOnlyDictionary<string, TierData> tiers, string currentTierKey,
+        float xp, LeagueRankConfig league, string leagueKey)
+    {
+        var lines = new List<string>();
+
+        int rank = league?.IndexOf(leagueKey) ?? -1;
+        if (rank >= 0)
+        {
+            if (rank < league.ladder.Count - 1 && league.promote_top > 0)
+                lines.Add($"Finish top {league.promote_top} to reach {league.ladder[rank + 1].display_name}");
+            else if (rank > 0 && league.relegate_bottom > 0)
+                lines.Add($"Avoid the bottom {league.relegate_bottom} to stay {league.ladder[rank].display_name}");
+        }
+
+        var next = NextTier(tiers, currentTierKey);
+        if (next != null)
+        {
+            // Rounded up, so a player a fraction short is never told they need 0 more XP.
+            int needed = Mathf.Max(1, Mathf.CeilToInt((float)System.Math.Round(next.min_xp - xp, 3)));
+            lines.Add($"Earn {needed} more XP to reach {next.display_name}");
+        }
+        else if (tiers != null && tiers.ContainsKey(currentTierKey ?? string.Empty))
+        {
+            lines.Add("Highest XP tier reached");
+        }
+
+        return lines.Count > 0 ? string.Join("\n", lines.Select(line => "\u2022 " + line)) : null;
+    }
+
+    private static TierData NextTier(IReadOnlyDictionary<string, TierData> tiers, string currentTierKey)
+    {
+        if (tiers == null || string.IsNullOrEmpty(currentTierKey) || !tiers.TryGetValue(currentTierKey, out var current))
+            return null;
+
+        return tiers.Values.Where(t => t.min_xp > current.min_xp).OrderBy(t => t.min_xp).FirstOrDefault();
+    }
+
+    private void UpdateGoals()
+    {
+        if (goalsText == null && screenHub != null)
+        {
+            var list = screenHub.transform.Find(GoalsListPath);
+            if (list != null) goalsText = list.GetComponent<TextMeshProUGUI>();
+        }
+
+        if (goalsText == null || seasonManager == null) return;
+
+        string text = DescribeGoals(seasonManager.AllTiers, seasonManager.PlayerTier, seasonManager.PlayerXPExact,
+            seasonManager.LeagueRankRules, seasonManager.PlayerLeagueRankKey);
+        if (text != null) goalsText.text = text;
     }
 
     public void UpdateHubDisplay()
@@ -174,13 +245,13 @@ public class ScreenManager : MonoBehaviour
         }
 
         // Update XP display
-        xpText.text = $"XP: {seasonManager.PlayerXP}/1000";
+        xpText.text = DescribeXp(seasonManager.AllTiers, seasonManager.PlayerTier, seasonManager.PlayerXP);
 
         if (weekText != null)
-            weekText.text = $"Week: {seasonManager.CurrentWeek}/10";
+            weekText.text = $"Week: {seasonManager.CurrentWeek}/{seasonManager.TotalWeeks}";
         if (remainingMatchesText != null)
         {
-            int remaining = 10 - seasonManager.CurrentWeek;
+            int remaining = Mathf.Max(0, seasonManager.TotalWeeks - seasonManager.CurrentWeek);
             remainingMatchesText.text = $"Remaining: {remaining}";
         }
 
@@ -188,6 +259,7 @@ public class ScreenManager : MonoBehaviour
             tierText.text = $"Tier: {seasonManager.PlayerTier}";
 
         UpdateRewardsLine();
+        UpdateGoals();
 
 
         if (rankText != null)
