@@ -11,6 +11,9 @@
       "3rd": 15
     }
   },
+  "season_rules": {
+    "matches_per_day": 1
+  },
   "tier_progression": {
     "rookie": {
       "min_xp": 0,

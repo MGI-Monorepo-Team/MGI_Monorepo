@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using TMPro;
@@ -85,6 +86,7 @@ public static class ProgressionSceneSmokeTests
             Test_XpChartOverALongCareer(screens, manager, progression);
             Test_MatchResult(scene, screens);
             Test_Rewards(screens, progression);
+            Test_ButtonsOnceTodaysMatchIsPlayed(screens);
             Test_FacilitiesPanel(progression);
         }
         catch (Exception exception)
@@ -332,6 +334,31 @@ public static class ProgressionSceneSmokeTests
         Assert(rows.Count > 0 && rows[rows.Count - 1][1] == $"{tiers[tiers.Count - 1].min_xp}+ XP",
             "Rewards: the top tier has an open-ended range");
         AssertEqual($"REWARDS — {XpFormat.ToDisplay(SavedXp(progression))} XP", screens.rewardsUI.titleText.text, "Rewards: the title shows total XP");
+    }
+
+    private static void Test_ButtonsOnceTodaysMatchIsPlayed(ScreenManager screens)
+    {
+        var buttons = new[] { screens.screenHub, screens.screenBracket, screens.screenSimFeedback }
+            .SelectMany(screen => screen.GetComponentsInChildren<Button>(true))
+            .Where(b => Enumerable.Range(0, b.onClick.GetPersistentEventCount()).Any(i =>
+                b.onClick.GetPersistentMethodName(i) == "ShowSimFeedback" || b.onClick.GetPersistentMethodName(i) == "OnSimulateNextWeek"))
+            .ToList();
+        Assert(buttons.Count >= 3, "Daily limit: the hub, bracket and result screens each have a play button");
+        var labels = buttons.Select(b => b.GetComponentInChildren<TextMeshProUGUI>(true).text).ToList();
+
+        var schedule = SeasonSchedule.Load(PlayerId);
+        schedule.RecordMatch(DateTime.Now);
+        schedule.Save(PlayerId);
+        screens.ShowHub();
+        Assert(buttons.All(b => !b.interactable), "Daily limit: every play button is off once today's match is played");
+        Assert(buttons.All(b => b.GetComponentInChildren<TextMeshProUGUI>(true).text == ScreenManager.PlayTomorrowLabel),
+            "Daily limit: the buttons say when to come back");
+
+        File.Delete(FilePathResolver.GetProgressionPath(PlayerId, "season_state.json"));
+        screens.ShowHub();
+        Assert(buttons.All(b => b.interactable), "Daily limit: the buttons come back with a new day's match");
+        Assert(labels.SequenceEqual(buttons.Select(b => b.GetComponentInChildren<TextMeshProUGUI>(true).text)),
+            "Daily limit: with their own labels");
     }
 
     private static void Test_FacilitiesPanel(ProgressionService progression)

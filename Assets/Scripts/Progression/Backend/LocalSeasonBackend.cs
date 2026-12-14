@@ -152,6 +152,16 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
     }
 
 
+    public SeasonSaveData LoadSeason(string seasonId)
+    {
+        if (string.IsNullOrEmpty(seasonId)) return null;
+
+        var season = LoadSeasonData(seasonId);
+        bool usable = season != null && season.total_weeks > 0
+            && season.teams.Any(t => t.is_player_team && !string.IsNullOrEmpty(t.player_id));
+        return usable ? season : null;
+    }
+
     public void SimulateWeek(SeasonSaveData currentSeason, Action<SeasonSaveData> onSuccess, Action<string> onError = null)
     {
         try

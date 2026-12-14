@@ -104,8 +104,9 @@ public class ScreenManager : MonoBehaviour
 
     public void ShowSimFeedback()
     {
+        // No match to play: stay where the player is rather than show the last result again.
+        if (seasonManager == null || !seasonManager.CanSimulateWeek) return;
 
-         
         OnSimulateNextWeek();
         ShowScreen(screenSimFeedback);
 
@@ -221,6 +222,49 @@ public class ScreenManager : MonoBehaviour
         return tiers.Values.Where(t => t.min_xp > current.min_xp).OrderBy(t => t.min_xp).FirstOrDefault();
     }
 
+    public const string PlayTomorrowLabel = "PLAY TOMORROW";
+    public const string SeasonCompleteLabel = "SEASON COMPLETE";
+
+    private readonly Dictionary<TextMeshProUGUI, string> simulateLabels = new Dictionary<TextMeshProUGUI, string>();
+
+    // Every button that plays a match, on any screen, is switched off while no match can be
+    // played and says why.
+    private void UpdateSimulateButtons()
+    {
+        if (seasonManager == null) return;
+
+        bool canPlay = seasonManager.CanSimulateWeek;
+        string blockedLabel = seasonManager.PlayedTodaysMatches ? PlayTomorrowLabel : SeasonCompleteLabel;
+
+        foreach (var screen in new[] { screenHub, screenBracket, screenXP, screenSimFeedback, screenRewards })
+        {
+            if (screen == null) continue;
+
+            foreach (var button in screen.GetComponentsInChildren<Button>(true))
+            {
+                if (!PlaysAMatch(button)) continue;
+
+                button.interactable = canPlay;
+
+                var label = button.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (label == null) continue;
+                if (!simulateLabels.ContainsKey(label)) simulateLabels[label] = label.text;
+                label.text = canPlay ? simulateLabels[label] : blockedLabel;
+            }
+        }
+    }
+
+    private static bool PlaysAMatch(Button button)
+    {
+        for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
+        {
+            string method = button.onClick.GetPersistentMethodName(i);
+            if (method == nameof(ShowSimFeedback) || method == nameof(OnSimulateNextWeek)) return true;
+        }
+
+        return false;
+    }
+
     private void UpdateGoals()
     {
         if (goalsText == null && screenHub != null)
@@ -260,6 +304,7 @@ public class ScreenManager : MonoBehaviour
 
         UpdateRewardsLine();
         UpdateGoals();
+        UpdateSimulateButtons();
 
 
         if (rankText != null)

@@ -124,7 +124,7 @@ public class SimulationFeedbackUI : MonoBehaviour
 
             // update hub screen and re-enable button
             screenManager?.UpdateHubDisplay();
-            btnSimNextWeek.interactable = true;
+            btnSimNextWeek.interactable = seasonManager.CanSimulateWeek;
 
             // optionally auto-return to hub after short delay
             StartCoroutine(ReturnToHubAfterDelay(1.2f));

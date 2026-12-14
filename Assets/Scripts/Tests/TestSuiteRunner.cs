@@ -177,6 +177,13 @@ public static class TestSuiteRunner
                 Subsystem = "Progression scene and Facilities progression panel",
                 Description = "Screen wiring, buttons, and what the hub, bracket, XP, rewards and Facilities panel show.",
                 Run = ProgressionSceneSmokeTests.RunSuite
+            },
+            new SuiteDefinition
+            {
+                Name = "progression-daily-match",
+                Subsystem = "Progression season flow",
+                Description = "One match a day, seasons carried over between launches, and the start of the next season.",
+                Run = DailyMatchTests.RunSuite
             }
         };
     }
@@ -287,6 +294,7 @@ public static class TestSuiteRunner
         report.AppendLine("| `CanonicalPlayerIdIntegrationTests` | PlayerIdProvider -> CCAS, Economy, Facilities, Coaches, Progression | Automated Unity integration suite |");
         report.AppendLine("| `WeeklyGameOutcomeEngineTests` | In-game roster and coach inputs -> deterministic weekly outcome contract | Automated Unity integration suite |");
         report.AppendLine("| `ProgressionSceneSmokeTests` | Progression scene asset, inspector wiring, screen contents, and the Facilities progression panel | Automated Unity editor smoke suite |");
+        report.AppendLine("| `DailyMatchTests` | SeasonManager, season save and resume, daily match limit | Automated Unity integration suite |");
         report.AppendLine("| `EconomyServiceSmokeTestRunner` | EconomyService wallet, currency, spending, transactions, and events | Manual Play Mode/context-menu diagnostic; does not fail the process |");
         report.AppendLine("| `EconomyServiceJsonOperationsTester` | Economy JSON files | Manual inspector utility |");
         report.AppendLine("| `SystemTester` | SaveLoadLogic, RuntimeValidator, StatusDeltaChecker, CoachManager | Manual coroutine/scene diagnostic |");
@@ -328,7 +336,7 @@ public static class TestSuiteRunner
         report.AppendLine("MGI_TESTS=ccas-economy Unity -batchmode -projectPath <path-to-MGI_Monorepo> -executeMethod TestSuiteRunner.RunSelected -quit -logFile <path-to-log>");
         report.AppendLine("```");
         report.AppendLine();
-        report.AppendLine("Available selections: `progression`, `progression-facilities`, `progression-ccas`, `progression-coaches`, `ccas`, `ccas-progression`, `ccas-economy`, `economy-event-idempotency`, `ccas-boundary`, `ccas-scene-smoke`, `canonical-player-id`, `game-outcome-engine`, `progression-scene-smoke`, or `all`.");
+        report.AppendLine("Available selections: `progression`, `progression-facilities`, `progression-ccas`, `progression-coaches`, `ccas`, `ccas-progression`, `ccas-economy`, `economy-event-idempotency`, `ccas-boundary`, `ccas-scene-smoke`, `canonical-player-id`, `game-outcome-engine`, `progression-scene-smoke`, `progression-daily-match`, or `all`.");
 
         File.WriteAllText(reportPath, report.ToString());
     }
