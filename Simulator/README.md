@@ -97,7 +97,7 @@ pip install -r requirements-dashboard.txt
 streamlit run dashboard/app.py
 ```
 
-Opens at http://localhost:8501. The default setup (100 players, 15 seasons) runs on first
+Full steps and tips: [dashboard/README.md](dashboard/README.md). Opens at http://localhost:8501. The default setup (100 players, 15 seasons) runs on first
 load and takes about 20 seconds; after that, any setup already run is instant (cached in the
 server process until it stops). New runs take about 1 second per 5 players.
 
