@@ -77,3 +77,11 @@ def test_defaults_follow_the_engine_config():
     assert runner.DEFAULTS["coins_per_win"] == engine.CONFIG["coins_per_win"]
     assert runner.DEFAULTS["ai_growth_rate"] == engine.CONFIG["ai_growth_rate"]
     assert set(runner.OPTIONS["teams"]) == {name for name, _ in engine.TEAMS}
+
+
+def test_csv_downloads_match_the_cli_files(tmp_path):
+    out = tmp_path / "out"
+    run_sim(["--runs", "3", "--seasons", "2", "--seed", "7", "--no-json", "--out", str(out)])
+    r = runner.run(SMALL)
+    for key, (_, filename) in runner.TABLES.items():
+        assert runner.csv_text(r, key) == (out / filename).read_text(), key

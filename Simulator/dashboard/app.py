@@ -6,6 +6,7 @@ import streamlit as st
 
 import cards
 import charts
+import data
 import inputs
 import runner
 from style import CSS
@@ -73,7 +74,11 @@ is_compare = "b" in ran
 first = res["a"] if is_compare else res
 s = first["info"]["settings"]
 
-st.markdown('<h1 class="page-title">Game Outcome Simulator</h1>', unsafe_allow_html=True)
+named = [("Setup A", res["a"]), ("Setup B", res["b"])] if is_compare else [("", res)]
+title, download = st.columns([6, 1], vertical_alignment="center")
+title.markdown('<h1 class="page-title">Game Outcome Simulator</h1>', unsafe_allow_html=True)
+with download:
+    data.download_menu(named)
 players = s["players"]
 chip = "Compare A / B" if is_compare else ("Sample · one run" if players == 1 else f"{players} players")
 mode = "From results" if s["mode"] == "results" else "Lump sum"
@@ -85,7 +90,7 @@ if ss.error:
     st.error(f"Could not run: {ss.error}. The results below are from the last run.")
 
 st.markdown(cards.compare(res) if is_compare else cards.single(res), unsafe_allow_html=True)
-for name, r in ([("Setup A", res["a"]), ("Setup B", res["b"])] if is_compare else [("", res)]):
+for name, r in named:
     if cards.problems(r):
         with st.expander(f"Validation problems {name}".strip(), expanded=True):
             st.code("\n".join(cards.problems(r)), language=None)
@@ -102,7 +107,7 @@ with overview:
                 st.plotly_chart(charts.figure(key, runs), use_container_width=True, config={"displayModeBar": False},
                                 key=f"chart-{key}")
 with data_tab:
-    st.caption("Data table: item 5.")
+    data.table_tab(named)
 
 st.markdown(f'<div class="footer">Engine {first["info"]["model"]} · {first["info"]["commit"]} · shared Unity '
             f'configuration · coin rewards are placeholders</div>', unsafe_allow_html=True)

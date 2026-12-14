@@ -10,6 +10,7 @@ Results are cached by settings and shared by every browser tab: treat them as re
 import json
 import statistics
 import sys
+import tempfile
 import time
 from collections import Counter
 from functools import lru_cache
@@ -20,6 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # Simulator/, so `
 from gos import engine  # noqa: E402
 from gos.aggregate import aggregate  # noqa: E402
 from gos.cli import git_commit  # noqa: E402
+from gos.export import write_csv  # noqa: E402
+from gos.schema import columns  # noqa: E402
 from gos.validate import TIERS, tier_for, validate_batch  # noqa: E402
 
 ROWS_MAX = 50       # rows go back to the page only up to this many players
@@ -43,6 +46,19 @@ OPTIONS = {
     "modes": ["results", "lump"],
     "tiers": [{"name": name, "min_xp": xp} for name, xp in TIERS],
 }
+
+# CSV columns in the contract order, so downloads match the CLI's files. rows key -> (schema table, file name)
+TABLES = {"games": ("game_outcomes", "game_outcomes.csv"), "seasons": ("season_summary", "season_summary.csv"),
+          "journey": ("player_journey", "player_journey.csv")}
+COLUMNS = {key: columns(table) for key, (table, _) in TABLES.items()}
+
+
+
+def csv_text(result, key):
+    """One rows table as CSV text, written by the CLI's own writer so the files match."""
+    with tempfile.TemporaryDirectory() as tmp:
+        return write_csv(result["rows"][key], Path(tmp) / "t.csv", TABLES[key][0]).read_text()
+
 
 # Settings that go to the engine as overrides; the rest (seasons, players, seed, mode) are run arguments.
 ENGINE_KEYS = ("ai_growth_rate", "spend_policy", "saver_threshold", "coins_per_game", "coins_per_win",
