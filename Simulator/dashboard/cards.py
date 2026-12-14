@@ -52,3 +52,31 @@ def problems(r):
     v = r["validation"]
     more = v["error_count"] - len(v["errors"])
     return v["errors"] + ([f"... and {more} more"] if more > 0 else [])
+
+
+def _signed(v, fmt):
+    return format(v, "+" + fmt).replace("-", "−")
+
+
+def compare(res):
+    """Six A / B cards with B minus A, three per row as in the Figma compare frame."""
+    a, b, d = res["a"]["summary"], res["b"]["summary"], res["diff"]
+    teams = res["a"]["info"]["teams"]
+    ta, tb = a["tier_season"], b["tier_season"]
+    tier_sub = (f"Both reached in season {ta}" if a["final_tier"] == b["final_tier"] and ta == tb
+                else f"A: season {ta} · B: season {tb}")
+    va, vb = res["a"]["validation"], res["b"]["validation"]
+    ok = va["passed"] and vb["passed"]
+    return '<div class="cards three">' + "".join([
+        card("Win rate · A / B", f"{a['win_rate']:.1%} / {b['win_rate']:.1%}",
+             f"B − A: {_signed(d['win_rate'] * 100, '.1f')} percentage points"),
+        card("Final tier · A / B", f"{TIER_NAMES[a['final_tier']]} / {TIER_NAMES[b['final_tier']]}", tier_sub),
+        card("Coins earned · A / B", f"{coins(a['coins_earned'])} / {coins(b['coins_earned'])}",
+             f"B − A: {_signed(d['coins_earned'], ',.0f')} coins"),
+        card("End strength · A / B", f"{a['strength_end']:.1f} / {b['strength_end']:.1f}",
+             f"B − A: {_signed(d['strength_end'], '.1f')} strength"),
+        card("Avg finish · A / B", f"{a['avg_finish']:.1f} / {b['avg_finish']:.1f}",
+             f"B − A: {_signed(d['avg_finish'], '.1f')} places · lower is better · of {teams}"),
+        card("Validation · A / B", f"{'Pass' if va['passed'] else 'Fail'} / {'Pass' if vb['passed'] else 'Fail'}",
+             f"End wallet B − A: {_signed(d['end_wallet'], ',.0f')}", "pass" if ok else "fail"),
+    ]) + "</div>"

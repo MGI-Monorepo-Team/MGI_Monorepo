@@ -27,6 +27,8 @@ with st.sidebar:
     compare_on = st.toggle("Compare two setups", key="compare", disabled=ss.running,
                            on_change=lambda: inputs.copy_setup("a", "b") if ss.compare else None)
     if compare_on:
+        st.markdown('<style>[data-testid="stSidebar"] { min-width: 540px; max-width: 540px; }</style>',
+                    unsafe_allow_html=True)
         col_a, col_b = st.columns(2)
         with col_a:
             st.markdown('<span class="setup-tag">SETUP A</span>', unsafe_allow_html=True)
@@ -82,13 +84,11 @@ st.markdown(f'<div class="run-line"><span class="chip">{chip}</span> Model {firs
 if ss.error:
     st.error(f"Could not run: {ss.error}. The results below are from the last run.")
 
-if is_compare:
-    pass  # compare cards: item 4
-else:
-    st.markdown(cards.single(res), unsafe_allow_html=True)
-    if cards.problems(res):
-        with st.expander("Validation problems", expanded=True):
-            st.code("\n".join(cards.problems(res)), language=None)
+st.markdown(cards.compare(res) if is_compare else cards.single(res), unsafe_allow_html=True)
+for name, r in ([("Setup A", res["a"]), ("Setup B", res["b"])] if is_compare else [("", res)]):
+    if cards.problems(r):
+        with st.expander(f"Validation problems {name}".strip(), expanded=True):
+            st.code("\n".join(cards.problems(r)), language=None)
 
 overview, data_tab = st.tabs(["Overview", "Data table"])
 with overview:

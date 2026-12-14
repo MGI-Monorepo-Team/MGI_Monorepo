@@ -27,7 +27,7 @@ CSS = f"""
   .run-line {{ color: {MUTED}; font-size: .82rem; margin-bottom: 1rem; }}
   .chip {{ background: #EAF0FE; color: {BLUE}; border-radius: 4px; padding: 2px 8px; margin-right: 6px;
           font-weight: 500; }}
-  .cards {{ display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 1.1rem; }}
+  .cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 1.1rem; }}
   .cards.three {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
   .card {{ background: #FFFFFF; border: 1px solid {BORDER}; border-radius: 10px; padding: 12px 14px; min-width: 0; }}
   .card .label {{ font-size: .66rem; font-weight: 600; letter-spacing: .05em; color: {MUTED}; text-transform: uppercase; }}
