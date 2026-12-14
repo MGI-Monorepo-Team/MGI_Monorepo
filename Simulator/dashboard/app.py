@@ -1,0 +1,74 @@
+"""Game Outcome Simulator dashboard. Layout only; the engine is reached through runner.py.
+
+Run from Simulator/:  streamlit run dashboard/app.py
+"""
+import streamlit as st
+
+import inputs
+import runner
+from style import CSS
+
+st.set_page_config(page_title="Game Outcome Simulator", layout="wide", initial_sidebar_state="expanded")
+st.markdown(CSS, unsafe_allow_html=True)
+
+ss = st.session_state
+ss.setdefault("running", False)
+
+# ---------------------------------------------------------------- sidebar
+with st.sidebar:
+    st.markdown('<div class="brand">MGI / SIMULATION LAB</div><div class="brand-sub">Deep Management balance tools</div>',
+                unsafe_allow_html=True)
+    compare_on = st.toggle("Compare two setups", key="compare", disabled=ss.running,
+                           on_change=lambda: inputs.copy_setup("a", "b") if ss.compare else None)
+    if compare_on:
+        col_a, col_b = st.columns(2)
+        with col_a:
+            st.markdown('<span class="setup-tag">SETUP A</span>', unsafe_allow_html=True)
+            setup_a = inputs.setup_controls("a", ss.running)
+        with col_b:
+            st.markdown('<span class="setup-tag setup-b">SETUP B</span>', unsafe_allow_html=True)
+            setup_b = inputs.setup_controls("b", ss.running)
+    else:
+        setup_a, setup_b = inputs.setup_controls("a", ss.running), None
+    st.caption("Coin rewards are placeholders.")
+    with st.container(key="run-bar"):  # sticky at the bottom of the sidebar (see style.py)
+        run_clicked = st.button("Run comparison" if compare_on else "Run simulation", type="primary",
+                                use_container_width=True, disabled=ss.running)
+        st.button("Reset to defaults", use_container_width=True, disabled=ss.running,
+                  on_click=inputs.reset, args=("a", "b") if compare_on else ("a",))
+
+wanted = {"a": setup_a, "b": setup_b} if compare_on else {"a": setup_a}
+
+if "result" not in ss:  # first load: the default setup, so the page is never empty
+    with st.spinner("Running the default setup (100 players, 15 seasons). About 20 seconds the first time."):
+        ss.result, ss.ran = runner.run(runner.DEFAULTS), {"a": runner.DEFAULTS}
+    ss.error = None
+
+# Run: lock the settings first (rerun with running=True), then compute, then unlock.
+if run_clicked:
+    ss.running, ss.pending = True, wanted
+    st.rerun()
+if ss.running:
+    with st.spinner("Running the simulation..."):
+        p = ss.pending
+        result = runner.compare(p["a"], p["b"]) if "b" in p else runner.run(p["a"])
+    if "error" in result:
+        ss.error = result["error"]  # keep the old results on screen
+    else:
+        ss.result, ss.ran, ss.error = result, p, None
+    ss.running = False
+    st.rerun()
+
+# ---------------------------------------------------------------- main area
+res, ran = ss.result, ss.ran
+is_compare = "b" in ran
+first = res["a"] if is_compare else res
+s = first["info"]["settings"]
+
+st.markdown('<h1 class="page-title">Game Outcome Simulator</h1>', unsafe_allow_html=True)
+players = s["players"]
+chip = "Compare A / B" if is_compare else ("Sample · one run" if players == 1 else f"{players} players")
+mode = "From results" if s["mode"] == "results" else "Lump sum"
+st.markdown(f'<div class="run-line"><span class="chip">{chip}</span> Model {first["info"]["model"]} · {mode} · '
+            f'Seed {s["seed"]} · {players} player{"s" if players != 1 else ""} · {s["seasons"]} seasons</div>',
+            unsafe_allow_html=True)

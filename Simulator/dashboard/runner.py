@@ -23,7 +23,7 @@ from gos.cli import git_commit  # noqa: E402
 from gos.validate import TIERS, tier_for, validate_batch  # noqa: E402
 
 ROWS_MAX = 50       # rows go back to the page only up to this many players
-VALIDATE_MAX = 50   # above this, validation checks the first 50 players (same seed, same runs)
+VALIDATE_MAX = 100  # up to this, rows are built and every player is validated; above it, the first 50 are
 
 DEFAULTS = {
     "seasons": 15, "players": 100, "seed": 42, "mode": "results",
@@ -117,9 +117,9 @@ def _run_cached(key):
         rows = {"games": sim.games, "seasons": sim.standings, "journey": sim.journey}
         checked = players
     else:  # the first 50 runs draw the same numbers whatever the run count, so they stand in for the batch
-        games, standings, journey = engine.run(VALIDATE_MAX, seasons, seed, mode, overrides=overrides)
+        games, standings, journey = engine.run(ROWS_MAX, seasons, seed, mode, overrides=overrides)
         rows = {"games": games, "seasons": standings, "journey": journey}
-        checked = VALIDATE_MAX
+        checked = ROWS_MAX
     errors = validate_batch(rows["games"], rows["seasons"], rows["journey"],
                             weeks_per_season=sim.c["weeks_per_season"], points_per_win=sim.c["points_per_win"])
     start = engine.simulate(1, 0, seed, mode, engine.MODEL_VERSION, overrides, rows=False)  # before season 1

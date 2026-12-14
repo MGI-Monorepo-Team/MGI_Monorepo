@@ -39,8 +39,13 @@ def test_summary_adds_up_from_the_rows():
 def test_no_rows_above_50_players():
     r = runner.run({"players": 51, "seasons": 1})
     assert r["rows"] is None and r["aggregates"][0]["runs"] == 51
-    assert r["validation"]["players_checked"] == 50 and r["validation"]["passed"]
+    assert r["validation"]["players_checked"] == 51 and r["validation"]["passed"]
     assert runner.run({"players": 50, "seasons": 1})["rows"] is not None
+
+
+def test_big_runs_validate_the_first_50_players():
+    r = runner.run({"players": 101, "seasons": 1})
+    assert r["rows"] is None and r["validation"]["players_checked"] == 50 and r["validation"]["passed"]
 
 
 @pytest.mark.parametrize("bad, message", [
