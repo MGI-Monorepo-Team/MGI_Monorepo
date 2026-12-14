@@ -4,12 +4,17 @@ Run from Simulator/:  streamlit run dashboard/app.py
 """
 import streamlit as st
 
+import cards
 import inputs
 import runner
 from style import CSS
 
 st.set_page_config(page_title="Game Outcome Simulator", layout="wide", initial_sidebar_state="expanded")
 st.markdown(CSS, unsafe_allow_html=True)
+
+# Shared by every tab and kept across code reloads; results are read-only.
+run = st.cache_resource(max_entries=16, show_spinner=False)(runner.run)
+compare = st.cache_resource(max_entries=8, show_spinner=False)(runner.compare)
 
 ss = st.session_state
 ss.setdefault("running", False)
@@ -41,7 +46,7 @@ wanted = {"a": setup_a, "b": setup_b} if compare_on else {"a": setup_a}
 
 if "result" not in ss:  # first load: the default setup, so the page is never empty
     with st.spinner("Running the default setup (100 players, 15 seasons). About 20 seconds the first time."):
-        ss.result, ss.ran = runner.run(runner.DEFAULTS), {"a": runner.DEFAULTS}
+        ss.result, ss.ran = run(runner.DEFAULTS), {"a": runner.DEFAULTS}
     ss.error = None
 
 # Run: lock the settings first (rerun with running=True), then compute, then unlock.
@@ -51,7 +56,7 @@ if run_clicked:
 if ss.running:
     with st.spinner("Running the simulation..."):
         p = ss.pending
-        result = runner.compare(p["a"], p["b"]) if "b" in p else runner.run(p["a"])
+        result = compare(p["a"], p["b"]) if "b" in p else run(p["a"])
     if "error" in result:
         ss.error = result["error"]  # keep the old results on screen
     else:
@@ -72,3 +77,14 @@ mode = "From results" if s["mode"] == "results" else "Lump sum"
 st.markdown(f'<div class="run-line"><span class="chip">{chip}</span> Model {first["info"]["model"]} · {mode} · '
             f'Seed {s["seed"]} · {players} player{"s" if players != 1 else ""} · {s["seasons"]} seasons</div>',
             unsafe_allow_html=True)
+
+if ss.error:
+    st.error(f"Could not run: {ss.error}. The results below are from the last run.")
+
+if is_compare:
+    pass  # compare cards: item 4
+else:
+    st.markdown(cards.single(res), unsafe_allow_html=True)
+    if cards.problems(res):
+        with st.expander("Validation problems", expanded=True):
+            st.code("\n".join(cards.problems(res)), language=None)

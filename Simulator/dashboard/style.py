@@ -13,7 +13,7 @@ CSS = f"""
   .stApp {{ background: #F5F7FB; }}
   [data-testid="stSidebar"] {{ background: #FFFFFF; border-right: 1px solid {BORDER}; }}
   [data-testid="stSidebar"] [data-testid="stSidebarContent"] {{ padding-bottom: 0; }}
-  .block-container {{ padding-top: 2rem; max-width: 1400px; }}
+  .block-container {{ padding: 2rem 2.2rem 2rem; max-width: none; }}
   .brand {{ font-weight: 700; letter-spacing: .02em; color: {INK}; font-size: .95rem; }}
   .brand-sub {{ color: {MUTED}; font-size: .78rem; margin-bottom: .6rem; }}
   .setup-tag {{ display: inline-block; font-size: .68rem; font-weight: 600; color: {BLUE};
@@ -27,5 +27,16 @@ CSS = f"""
   .run-line {{ color: {MUTED}; font-size: .82rem; margin-bottom: 1rem; }}
   .chip {{ background: #EAF0FE; color: {BLUE}; border-radius: 4px; padding: 2px 8px; margin-right: 6px;
           font-weight: 500; }}
+  .cards {{ display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 1.1rem; }}
+  .cards.three {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+  .card {{ background: #FFFFFF; border: 1px solid {BORDER}; border-radius: 10px; padding: 12px 14px; min-width: 0; }}
+  .card .label {{ font-size: .66rem; font-weight: 600; letter-spacing: .05em; color: {MUTED}; text-transform: uppercase; }}
+  .card .value {{ font-size: 1.35rem; font-weight: 700; color: {INK}; margin: 2px 0; white-space: nowrap;
+                 overflow: hidden; text-overflow: ellipsis; }}
+  .card .sub {{ font-size: .74rem; color: {MUTED}; }}
+  .card.pass {{ background: #EDF7EF; border-color: #CFE8D6; }}
+  .card.pass .value {{ color: {GREEN}; }}
+  .card.fail {{ background: #FDEDED; border-color: #F5C6C6; }}
+  .card.fail .value {{ color: #B42318; }}
 </style>
 """
