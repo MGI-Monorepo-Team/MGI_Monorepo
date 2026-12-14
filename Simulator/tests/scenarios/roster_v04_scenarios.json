@@ -1,0 +1,1471 @@
+{
+  "format": "roster_v04_scenarios",
+  "schema_version": 2,
+  "model_version": "0.4",
+  "purpose": "Roster test cases for model v0.4: given the cards a player owns, which slots get filled and what strength results. Shared by the Python tests and the C# tests.",
+  "constants": {
+    "slot_order": [
+      {
+        "slot": "qb",
+        "position": "QB"
+      },
+      {
+        "slot": "rb",
+        "position": "RB"
+      },
+      {
+        "slot": "ol1",
+        "position": "OL"
+      },
+      {
+        "slot": "ol2",
+        "position": "OL"
+      },
+      {
+        "slot": "ol3",
+        "position": "OL"
+      },
+      {
+        "slot": "r1",
+        "position": "R"
+      },
+      {
+        "slot": "r2",
+        "position": "R"
+      },
+      {
+        "slot": "dl1",
+        "position": "DL"
+      },
+      {
+        "slot": "dl2",
+        "position": "DL"
+      },
+      {
+        "slot": "dl3",
+        "position": "DL"
+      },
+      {
+        "slot": "db1",
+        "position": "DB"
+      },
+      {
+        "slot": "db2",
+        "position": "DB"
+      },
+      {
+        "slot": "s1",
+        "position": "S"
+      },
+      {
+        "slot": "s2",
+        "position": "S"
+      }
+    ],
+    "offence_slots": [
+      "qb",
+      "rb",
+      "ol1",
+      "ol2",
+      "ol3",
+      "r1",
+      "r2"
+    ],
+    "defence_slots": [
+      "dl1",
+      "dl2",
+      "dl3",
+      "db1",
+      "db2",
+      "s1",
+      "s2"
+    ],
+    "tier_scale": 20,
+    "weight_offence": 0.45,
+    "weight_defence": 0.4,
+    "weight_special_teams": 0.15,
+    "special_teams_unit": "all 14 slots",
+    "tolerance_strength": 0.01,
+    "tolerance_unit": 0.001,
+    "code": "Simulator/gos/engine.py starter_collection() and lineup() (feature/simulator-v04)"
+  },
+  "notes": [
+    "Each slot gets the best owned card for its position, filled in slot_order. The best card goes to the first slot of its position.",
+    "A card fills one slot only. quantity above 1 means duplicates, which pay XP and do not count as a second copy.",
+    "A slot with no owned card for its position is tier 0 (filled = false). Only tier 1 QBs exist, so the QB slot is never above tier 1.",
+    "Cards from any team count. Only position and tier matter for the lineup.",
+    "Strength is the v0.3 formula: unit = average tier x 20 (O over 7 offence slots, D over 7 defence slots, ST over all 14), strength = 0.45 O (1 + O bonus) + 0.40 D (1 + D bonus) + 0.15 ST (1 + ST bonus). Facilities do not change strength.",
+    "distinct_cards_not_placed counts distinct owned cards that did not get a slot (it does not depend on which of two equal-tier cards plays).",
+    "Card uid, name, team, position and tier are catalog facts (Assets/StreamingAssets/CCAS/cards_catalog.json).",
+    "Expected values are calculated from the written rules, not copied from running the game."
+  ],
+  "scenarios": [
+    {
+      "scenario_id": "R1",
+      "schema_version": 2,
+      "name": "Starter roster: 14 cards fill all 14 slots",
+      "description": "Hellion catalog cards at tier 2 with a tier 1 QB, as the player starts. Every slot is filled. With the three starter coaches (5% each) this is the same team as coach scenario S1.",
+      "input": {
+        "owned_cards": [
+          {
+            "card_uid": "HE1QB0040",
+            "name": "Rock Mason",
+            "team": "Hellion",
+            "position": "QB",
+            "tier": 1,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2RB0014",
+            "name": "Chaos Boon",
+            "team": "Hellion",
+            "position": "RB",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2OL0015",
+            "name": "Arcane Chronos",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2OL0016",
+            "name": "Thunder Hooch",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2OL0017",
+            "name": "Merlin Thor",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2R0018",
+            "name": "Hyde Lightning",
+            "team": "Hellion",
+            "position": "R",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2R0019",
+            "name": "Scandal Menace",
+            "team": "Hellion",
+            "position": "R",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DL0022",
+            "name": "Doom Aiyana",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DL0023",
+            "name": "Gunner Duke",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DL0024",
+            "name": "Hector Destiny",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DB0025",
+            "name": "Steele Nymph",
+            "team": "Hellion",
+            "position": "DB",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DB0026",
+            "name": "Torment Dot",
+            "team": "Hellion",
+            "position": "DB",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2S0020",
+            "name": "Hades Odin",
+            "team": "Hellion",
+            "position": "S",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2S0021",
+            "name": "Bullet Rags",
+            "team": "Hellion",
+            "position": "S",
+            "tier": 2,
+            "quantity": 1
+          }
+        ],
+        "coach_bonus_pct": [
+          {
+            "role": "O",
+            "bonus_pct": 5
+          },
+          {
+            "role": "D",
+            "bonus_pct": 5
+          },
+          {
+            "role": "ST",
+            "bonus_pct": 5
+          }
+        ]
+      },
+      "expected": {
+        "slots": [
+          {
+            "slot": "qb",
+            "position": "QB",
+            "filled": true,
+            "tier": 1
+          },
+          {
+            "slot": "rb",
+            "position": "RB",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "ol1",
+            "position": "OL",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "ol2",
+            "position": "OL",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "ol3",
+            "position": "OL",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "r1",
+            "position": "R",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "r2",
+            "position": "R",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "dl1",
+            "position": "DL",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "dl2",
+            "position": "DL",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "dl3",
+            "position": "DL",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "db1",
+            "position": "DB",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "db2",
+            "position": "DB",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "s1",
+            "position": "S",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "s2",
+            "position": "S",
+            "filled": true,
+            "tier": 2
+          }
+        ],
+        "slots_filled": 14,
+        "distinct_cards_not_placed": 0,
+        "unit_ratings": [
+          {
+            "unit": "O",
+            "rating": 37.1429
+          },
+          {
+            "unit": "D",
+            "rating": 40.0
+          },
+          {
+            "unit": "ST",
+            "rating": 38.5714
+          }
+        ],
+        "strength": 40.425
+      }
+    },
+    {
+      "scenario_id": "R2",
+      "schema_version": 2,
+      "name": "No cards owned: every slot is empty (tier 0)",
+      "description": "An empty collection fills nothing. Every unit is 0 and so is strength, whatever the coaches give.",
+      "input": {
+        "owned_cards": [],
+        "coach_bonus_pct": [
+          {
+            "role": "O",
+            "bonus_pct": 5
+          },
+          {
+            "role": "D",
+            "bonus_pct": 5
+          },
+          {
+            "role": "ST",
+            "bonus_pct": 5
+          }
+        ]
+      },
+      "expected": {
+        "slots": [
+          {
+            "slot": "qb",
+            "position": "QB",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "rb",
+            "position": "RB",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "ol1",
+            "position": "OL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "ol2",
+            "position": "OL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "ol3",
+            "position": "OL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "r1",
+            "position": "R",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "r2",
+            "position": "R",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl1",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl2",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl3",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "db1",
+            "position": "DB",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "db2",
+            "position": "DB",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "s1",
+            "position": "S",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "s2",
+            "position": "S",
+            "filled": false,
+            "tier": 0
+          }
+        ],
+        "slots_filled": 0,
+        "distinct_cards_not_placed": 0,
+        "unit_ratings": [
+          {
+            "unit": "O",
+            "rating": 0.0
+          },
+          {
+            "unit": "D",
+            "rating": 0.0
+          },
+          {
+            "unit": "ST",
+            "rating": 0.0
+          }
+        ],
+        "strength": 0.0
+      }
+    },
+    {
+      "scenario_id": "R3",
+      "schema_version": 2,
+      "name": "Partial collection: only some positions have cards",
+      "description": "One QB, one RB, two OL, one DB and two S. Positions with no card (R, DL) and slots beyond the cards owned (ol3, db2) stay at tier 0.",
+      "input": {
+        "owned_cards": [
+          {
+            "card_uid": "HE1QB0040",
+            "name": "Rock Mason",
+            "team": "Hellion",
+            "position": "QB",
+            "tier": 1,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE3RB0027",
+            "name": "Whisper Atilla",
+            "team": "Hellion",
+            "position": "RB",
+            "tier": 3,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2OL0015",
+            "name": "Arcane Chronos",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "DR4OL0118",
+            "name": "Altair Aura",
+            "team": "Droid",
+            "position": "OL",
+            "tier": 4,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5DB0070",
+            "name": "Ajax Hellmouth",
+            "team": "Hellion",
+            "position": "DB",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE3S0033",
+            "name": "Courage Nova",
+            "team": "Hellion",
+            "position": "S",
+            "tier": 3,
+            "quantity": 1
+          },
+          {
+            "card_uid": "DR3S0104",
+            "name": "Element Nova",
+            "team": "Droid",
+            "position": "S",
+            "tier": 3,
+            "quantity": 1
+          }
+        ],
+        "coach_bonus_pct": [
+          {
+            "role": "O",
+            "bonus_pct": 0
+          },
+          {
+            "role": "D",
+            "bonus_pct": 0
+          },
+          {
+            "role": "ST",
+            "bonus_pct": 0
+          }
+        ]
+      },
+      "expected": {
+        "slots": [
+          {
+            "slot": "qb",
+            "position": "QB",
+            "filled": true,
+            "tier": 1
+          },
+          {
+            "slot": "rb",
+            "position": "RB",
+            "filled": true,
+            "tier": 3
+          },
+          {
+            "slot": "ol1",
+            "position": "OL",
+            "filled": true,
+            "tier": 4
+          },
+          {
+            "slot": "ol2",
+            "position": "OL",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "ol3",
+            "position": "OL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "r1",
+            "position": "R",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "r2",
+            "position": "R",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl1",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl2",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl3",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "db1",
+            "position": "DB",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "db2",
+            "position": "DB",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "s1",
+            "position": "S",
+            "filled": true,
+            "tier": 3
+          },
+          {
+            "slot": "s2",
+            "position": "S",
+            "filled": true,
+            "tier": 3
+          }
+        ],
+        "slots_filled": 7,
+        "distinct_cards_not_placed": 0,
+        "unit_ratings": [
+          {
+            "unit": "O",
+            "rating": 28.5714
+          },
+          {
+            "unit": "D",
+            "rating": 31.4286
+          },
+          {
+            "unit": "ST",
+            "rating": 30.0
+          }
+        ],
+        "strength": 29.9286
+      }
+    },
+    {
+      "scenario_id": "R4",
+      "schema_version": 2,
+      "name": "Best card per position goes to the first slot; spare cards stay on the bench",
+      "description": "Cards from different teams all count. OL: tiers 5, 4, 3 fill ol1 to ol3 and the tier 2 card is not used. R: 5 and 3 fill r1 and r2. Only one RB slot, so the tier 4 RB plays and the tier 2 RB is not used. Coach bonuses 10, 15 and 5 scale their own units.",
+      "input": {
+        "owned_cards": [
+          {
+            "card_uid": "HE1QB0040",
+            "name": "Rock Mason",
+            "team": "Hellion",
+            "position": "QB",
+            "tier": 1,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2RB0014",
+            "name": "Chaos Boon",
+            "team": "Hellion",
+            "position": "RB",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "DR4RB0117",
+            "name": "Merlin Mare",
+            "team": "Droid",
+            "position": "RB",
+            "tier": 4,
+            "quantity": 1
+          },
+          {
+            "card_uid": "DR3OL0099",
+            "name": "Aoxyix Oaduce",
+            "team": "Droid",
+            "position": "OL",
+            "tier": 3,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5OL0060",
+            "name": "Wrath Snowball",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "AL2OL0583",
+            "name": "Solstice Sthulzoth",
+            "team": "Alien",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "CR4OL0260",
+            "name": "Crabanasty Crabine",
+            "team": "Creature",
+            "position": "OL",
+            "tier": 4,
+            "quantity": 1
+          },
+          {
+            "card_uid": "EL1R0147",
+            "name": "Thunder Arcane",
+            "team": "Elemental",
+            "position": "R",
+            "tier": 1,
+            "quantity": 1
+          },
+          {
+            "card_uid": "VA5R0773",
+            "name": "Flash Kheotamiu",
+            "team": "Vampire",
+            "position": "R",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE3R0031",
+            "name": "Storm Justice",
+            "team": "Hellion",
+            "position": "R",
+            "tier": 3,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DL0022",
+            "name": "Doom Aiyana",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "DR2DL0093",
+            "name": "Hubbles Duste",
+            "team": "Droid",
+            "position": "DL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "EL3DL0177",
+            "name": "Tank Onyxia",
+            "team": "Elemental",
+            "position": "DL",
+            "tier": 3,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5DB0070",
+            "name": "Ajax Hellmouth",
+            "team": "Hellion",
+            "position": "DB",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "AL1DB0580",
+            "name": "Meridian Sthighres",
+            "team": "Alien",
+            "position": "DB",
+            "tier": 1,
+            "quantity": 1
+          },
+          {
+            "card_uid": "CR4S0265",
+            "name": "Clawford Grabbis",
+            "team": "Creature",
+            "position": "S",
+            "tier": 4,
+            "quantity": 1
+          }
+        ],
+        "coach_bonus_pct": [
+          {
+            "role": "O",
+            "bonus_pct": 10
+          },
+          {
+            "role": "D",
+            "bonus_pct": 15
+          },
+          {
+            "role": "ST",
+            "bonus_pct": 5
+          }
+        ]
+      },
+      "expected": {
+        "slots": [
+          {
+            "slot": "qb",
+            "position": "QB",
+            "filled": true,
+            "tier": 1
+          },
+          {
+            "slot": "rb",
+            "position": "RB",
+            "filled": true,
+            "tier": 4
+          },
+          {
+            "slot": "ol1",
+            "position": "OL",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "ol2",
+            "position": "OL",
+            "filled": true,
+            "tier": 4
+          },
+          {
+            "slot": "ol3",
+            "position": "OL",
+            "filled": true,
+            "tier": 3
+          },
+          {
+            "slot": "r1",
+            "position": "R",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "r2",
+            "position": "R",
+            "filled": true,
+            "tier": 3
+          },
+          {
+            "slot": "dl1",
+            "position": "DL",
+            "filled": true,
+            "tier": 3
+          },
+          {
+            "slot": "dl2",
+            "position": "DL",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "dl3",
+            "position": "DL",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "db1",
+            "position": "DB",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "db2",
+            "position": "DB",
+            "filled": true,
+            "tier": 1
+          },
+          {
+            "slot": "s1",
+            "position": "S",
+            "filled": true,
+            "tier": 4
+          },
+          {
+            "slot": "s2",
+            "position": "S",
+            "filled": false,
+            "tier": 0
+          }
+        ],
+        "slots_filled": 13,
+        "distinct_cards_not_placed": 3,
+        "unit_ratings": [
+          {
+            "unit": "O",
+            "rating": 71.4286
+          },
+          {
+            "unit": "D",
+            "rating": 48.5714
+          },
+          {
+            "unit": "ST",
+            "rating": 60.0
+          }
+        ],
+        "strength": 67.15
+      }
+    },
+    {
+      "scenario_id": "R5",
+      "schema_version": 2,
+      "name": "A duplicate does not count as a second copy",
+      "description": "One tier 5 OL owned twice, plus a tier 3 and a tier 2 OL: the OL slots are 5, 3, 2 (the duplicate does not fill a second slot). One tier 4 DB owned three times fills db1 only.",
+      "input": {
+        "owned_cards": [
+          {
+            "card_uid": "HE1QB0040",
+            "name": "Rock Mason",
+            "team": "Hellion",
+            "position": "QB",
+            "tier": 1,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5OL0060",
+            "name": "Wrath Snowball",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 5,
+            "quantity": 2
+          },
+          {
+            "card_uid": "DR3OL0099",
+            "name": "Aoxyix Oaduce",
+            "team": "Droid",
+            "position": "OL",
+            "tier": 3,
+            "quantity": 1
+          },
+          {
+            "card_uid": "AL2OL0583",
+            "name": "Solstice Sthulzoth",
+            "team": "Alien",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE4DB0057",
+            "name": "Blaze Precious",
+            "team": "Hellion",
+            "position": "DB",
+            "tier": 4,
+            "quantity": 3
+          }
+        ],
+        "coach_bonus_pct": [
+          {
+            "role": "O",
+            "bonus_pct": 0
+          },
+          {
+            "role": "D",
+            "bonus_pct": 0
+          },
+          {
+            "role": "ST",
+            "bonus_pct": 0
+          }
+        ]
+      },
+      "expected": {
+        "slots": [
+          {
+            "slot": "qb",
+            "position": "QB",
+            "filled": true,
+            "tier": 1
+          },
+          {
+            "slot": "rb",
+            "position": "RB",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "ol1",
+            "position": "OL",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "ol2",
+            "position": "OL",
+            "filled": true,
+            "tier": 3
+          },
+          {
+            "slot": "ol3",
+            "position": "OL",
+            "filled": true,
+            "tier": 2
+          },
+          {
+            "slot": "r1",
+            "position": "R",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "r2",
+            "position": "R",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl1",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl2",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl3",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "db1",
+            "position": "DB",
+            "filled": true,
+            "tier": 4
+          },
+          {
+            "slot": "db2",
+            "position": "DB",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "s1",
+            "position": "S",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "s2",
+            "position": "S",
+            "filled": false,
+            "tier": 0
+          }
+        ],
+        "slots_filled": 5,
+        "distinct_cards_not_placed": 0,
+        "unit_ratings": [
+          {
+            "unit": "O",
+            "rating": 31.4286
+          },
+          {
+            "unit": "D",
+            "rating": 11.4286
+          },
+          {
+            "unit": "ST",
+            "rating": 21.4286
+          }
+        ],
+        "strength": 21.9286
+      },
+      "note": "Daniel fixed lineup() to count each card once in e492382 (Nov 19). Before that fix the engine gave OL 5, 5, 3 and DB 4, 4."
+    },
+    {
+      "scenario_id": "R6",
+      "schema_version": 2,
+      "name": "Only tier 1 QBs exist: the QB slot stays at tier 1",
+      "description": "Two QB cards are owned. One QB slot, so the QB is tier 1 and the second card is not used. Every other slot is empty.",
+      "input": {
+        "owned_cards": [
+          {
+            "card_uid": "HE1QB0040",
+            "name": "Rock Mason",
+            "team": "Hellion",
+            "position": "QB",
+            "tier": 1,
+            "quantity": 1
+          },
+          {
+            "card_uid": "DR1QB0111",
+            "name": "Big McHuge",
+            "team": "Droid",
+            "position": "QB",
+            "tier": 1,
+            "quantity": 1
+          }
+        ],
+        "coach_bonus_pct": [
+          {
+            "role": "O",
+            "bonus_pct": 0
+          },
+          {
+            "role": "D",
+            "bonus_pct": 0
+          },
+          {
+            "role": "ST",
+            "bonus_pct": 0
+          }
+        ]
+      },
+      "expected": {
+        "slots": [
+          {
+            "slot": "qb",
+            "position": "QB",
+            "filled": true,
+            "tier": 1
+          },
+          {
+            "slot": "rb",
+            "position": "RB",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "ol1",
+            "position": "OL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "ol2",
+            "position": "OL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "ol3",
+            "position": "OL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "r1",
+            "position": "R",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "r2",
+            "position": "R",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl1",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl2",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "dl3",
+            "position": "DL",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "db1",
+            "position": "DB",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "db2",
+            "position": "DB",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "s1",
+            "position": "S",
+            "filled": false,
+            "tier": 0
+          },
+          {
+            "slot": "s2",
+            "position": "S",
+            "filled": false,
+            "tier": 0
+          }
+        ],
+        "slots_filled": 1,
+        "distinct_cards_not_placed": 1,
+        "unit_ratings": [
+          {
+            "unit": "O",
+            "rating": 2.8571
+          },
+          {
+            "unit": "D",
+            "rating": 0.0
+          },
+          {
+            "unit": "ST",
+            "rating": 1.4286
+          }
+        ],
+        "strength": 1.5
+      }
+    },
+    {
+      "scenario_id": "R7",
+      "schema_version": 2,
+      "name": "Best possible roster with the strongest coaches",
+      "description": "Tier 5 cards in every slot except QB (tier 1), with the strongest coach in the catalog for each role: 30% Offense, 30% Defense, 26% Special Teams.",
+      "input": {
+        "owned_cards": [
+          {
+            "card_uid": "HE1QB0040",
+            "name": "Rock Mason",
+            "team": "Hellion",
+            "position": "QB",
+            "tier": 1,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5RB0059",
+            "name": "Hector Shadow",
+            "team": "Hellion",
+            "position": "RB",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5OL0060",
+            "name": "Wrath Snowball",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5OL0061",
+            "name": "Vlad Ivory",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5OL0062",
+            "name": "Comet Alexis",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5R0063",
+            "name": "Hannibal Phantom",
+            "team": "Hellion",
+            "position": "R",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5R0064",
+            "name": "Maverick Girl",
+            "team": "Hellion",
+            "position": "R",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5DL0067",
+            "name": "Archer Atilla",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5DL0068",
+            "name": "Chaos Laika",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5DL0069",
+            "name": "Vlad Mercury",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5DB0070",
+            "name": "Ajax Hellmouth",
+            "team": "Hellion",
+            "position": "DB",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5DB0071",
+            "name": "Sniper Arcadia",
+            "team": "Hellion",
+            "position": "DB",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5S0065",
+            "name": "Raven Ares",
+            "team": "Hellion",
+            "position": "S",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE5S0066",
+            "name": "Courage Paws",
+            "team": "Hellion",
+            "position": "S",
+            "tier": 5,
+            "quantity": 1
+          }
+        ],
+        "coach_bonus_pct": [
+          {
+            "role": "O",
+            "bonus_pct": 30
+          },
+          {
+            "role": "D",
+            "bonus_pct": 30
+          },
+          {
+            "role": "ST",
+            "bonus_pct": 26
+          }
+        ]
+      },
+      "expected": {
+        "slots": [
+          {
+            "slot": "qb",
+            "position": "QB",
+            "filled": true,
+            "tier": 1
+          },
+          {
+            "slot": "rb",
+            "position": "RB",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "ol1",
+            "position": "OL",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "ol2",
+            "position": "OL",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "ol3",
+            "position": "OL",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "r1",
+            "position": "R",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "r2",
+            "position": "R",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "dl1",
+            "position": "DL",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "dl2",
+            "position": "DL",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "dl3",
+            "position": "DL",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "db1",
+            "position": "DB",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "db2",
+            "position": "DB",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "s1",
+            "position": "S",
+            "filled": true,
+            "tier": 5
+          },
+          {
+            "slot": "s2",
+            "position": "S",
+            "filled": true,
+            "tier": 5
+          }
+        ],
+        "slots_filled": 14,
+        "distinct_cards_not_placed": 0,
+        "unit_ratings": [
+          {
+            "unit": "O",
+            "rating": 88.5714
+          },
+          {
+            "unit": "D",
+            "rating": 100.0
+          },
+          {
+            "unit": "ST",
+            "rating": 94.2857
+          }
+        ],
+        "strength": 121.6343
+      }
+    }
+  ]
+}

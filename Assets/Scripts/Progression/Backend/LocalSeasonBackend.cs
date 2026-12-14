@@ -167,38 +167,18 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
 
             currentSeason.current_week++;
 
-            var random = new System.Random();
             var playerTeam = currentSeason.teams.FirstOrDefault(t => t.is_player_team);
             bool playerWonThisWeek = false;
 
-            // Simulate matches for all teams
+            var random = new System.Random();
             foreach (var team in currentSeason.teams)
             {
                 if (team == null || team.stats == null) continue;
 
-                if (!team.is_player_team)
-                {
-                    if (random.NextDouble() > 0.5) team.stats.wins++;
-                    else team.stats.losses++;
-                    team.stats.total_matches++;
-                    team.stats.points = team.stats.wins * 2;
-                }
-                else
-                {
-                    // Player team match
-                    bool playerWins = random.NextDouble() > 0.5;
-                    if (playerWins)
-                    {
-                        team.stats.wins++;
-                        playerWonThisWeek = true;
-                    }
-                    else
-                    {
-                        team.stats.losses++;
-                    }
-                    team.stats.total_matches++;
-                    team.stats.points = team.stats.wins * 2; // Simple points calculation
-                }
+                bool won = random.NextDouble() > 0.5;
+                ApplyMatchResult(team, won);
+                if (team == playerTeam)
+                    playerWonThisWeek = won;
             }
 
             // Award this week's XP: the match, then the weekly training beat (same tick).
@@ -240,6 +220,15 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
             Debug.LogError(ex);
             onError?.Invoke(ex.Message);
         }
+    }
+
+    private static void ApplyMatchResult(TeamSaveData team, bool won)
+    {
+        if (won) team.stats.wins++;
+        else team.stats.losses++;
+
+        team.stats.total_matches++;
+        team.stats.points = team.stats.wins * 2;
     }
 
   

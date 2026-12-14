@@ -1,0 +1,652 @@
+{
+  "format": "lineup_cards_scenarios",
+  "schema_version": 1,
+  "model_version": "0.4",
+  "purpose": "Card identity in the lineup: which card plays in each of the 14 slots, how the journey writes it, and the check that no card plays twice. Shared by the Python tests; meant for the C# tests too.",
+  "constants": {
+    "slot_order": [
+      {
+        "slot": "qb",
+        "position": "QB"
+      },
+      {
+        "slot": "rb",
+        "position": "RB"
+      },
+      {
+        "slot": "ol1",
+        "position": "OL"
+      },
+      {
+        "slot": "ol2",
+        "position": "OL"
+      },
+      {
+        "slot": "ol3",
+        "position": "OL"
+      },
+      {
+        "slot": "r1",
+        "position": "R"
+      },
+      {
+        "slot": "r2",
+        "position": "R"
+      },
+      {
+        "slot": "dl1",
+        "position": "DL"
+      },
+      {
+        "slot": "dl2",
+        "position": "DL"
+      },
+      {
+        "slot": "dl3",
+        "position": "DL"
+      },
+      {
+        "slot": "db1",
+        "position": "DB"
+      },
+      {
+        "slot": "db2",
+        "position": "DB"
+      },
+      {
+        "slot": "s1",
+        "position": "S"
+      },
+      {
+        "slot": "s2",
+        "position": "S"
+      }
+    ],
+    "empty_slot": null,
+    "lineup_cards_format": "slot:card_uid for every slot in slot_order, space separated; nothing after the colon is an empty slot"
+  },
+  "notes": [
+    "Same lineup rules as roster_v04_scenarios.json: best tier first into the first slot of its position, a card fills one slot, any team counts.",
+    "Equal tiers are ordered by card ID (plain string order). This is the Python rule; C# should match it or say which order it uses.",
+    "benched lists distinct owned cards that did not get a slot.",
+    "Card uid, name, team, position and tier are catalog facts (Assets/StreamingAssets/CCAS/cards_catalog.json).",
+    "Expected values are written from the rules, not copied from running the engine."
+  ],
+  "scenarios": [
+    {
+      "scenario_id": "C1",
+      "name": "Starter roster: every slot names its Hellion card",
+      "description": "The R1 starter cards. Equal tier 2 cards at OL, R, DL, DB and S go to the slots in card ID order.",
+      "input": {
+        "owned_cards": [
+          {
+            "card_uid": "HE1QB0040",
+            "name": "Rock Mason",
+            "team": "Hellion",
+            "position": "QB",
+            "tier": 1,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2RB0014",
+            "name": "Chaos Boon",
+            "team": "Hellion",
+            "position": "RB",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2OL0015",
+            "name": "Arcane Chronos",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2OL0016",
+            "name": "Thunder Hooch",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2OL0017",
+            "name": "Merlin Thor",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2R0018",
+            "name": "Hyde Lightning",
+            "team": "Hellion",
+            "position": "R",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2R0019",
+            "name": "Scandal Menace",
+            "team": "Hellion",
+            "position": "R",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DL0022",
+            "name": "Doom Aiyana",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DL0023",
+            "name": "Gunner Duke",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DL0024",
+            "name": "Hector Destiny",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DB0025",
+            "name": "Steele Nymph",
+            "team": "Hellion",
+            "position": "DB",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DB0026",
+            "name": "Torment Dot",
+            "team": "Hellion",
+            "position": "DB",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2S0020",
+            "name": "Hades Odin",
+            "team": "Hellion",
+            "position": "S",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2S0021",
+            "name": "Bullet Rags",
+            "team": "Hellion",
+            "position": "S",
+            "tier": 2,
+            "quantity": 1
+          }
+        ]
+      },
+      "expected": {
+        "lineup": [
+          {
+            "slot": "qb",
+            "card_uid": "HE1QB0040"
+          },
+          {
+            "slot": "rb",
+            "card_uid": "HE2RB0014"
+          },
+          {
+            "slot": "ol1",
+            "card_uid": "HE2OL0015"
+          },
+          {
+            "slot": "ol2",
+            "card_uid": "HE2OL0016"
+          },
+          {
+            "slot": "ol3",
+            "card_uid": "HE2OL0017"
+          },
+          {
+            "slot": "r1",
+            "card_uid": "HE2R0018"
+          },
+          {
+            "slot": "r2",
+            "card_uid": "HE2R0019"
+          },
+          {
+            "slot": "dl1",
+            "card_uid": "HE2DL0022"
+          },
+          {
+            "slot": "dl2",
+            "card_uid": "HE2DL0023"
+          },
+          {
+            "slot": "dl3",
+            "card_uid": "HE2DL0024"
+          },
+          {
+            "slot": "db1",
+            "card_uid": "HE2DB0025"
+          },
+          {
+            "slot": "db2",
+            "card_uid": "HE2DB0026"
+          },
+          {
+            "slot": "s1",
+            "card_uid": "HE2S0020"
+          },
+          {
+            "slot": "s2",
+            "card_uid": "HE2S0021"
+          }
+        ],
+        "lineup_cards": "qb:HE1QB0040 rb:HE2RB0014 ol1:HE2OL0015 ol2:HE2OL0016 ol3:HE2OL0017 r1:HE2R0018 r2:HE2R0019 dl1:HE2DL0022 dl2:HE2DL0023 dl3:HE2DL0024 db1:HE2DB0025 db2:HE2DB0026 s1:HE2S0020 s2:HE2S0021",
+        "benched": []
+      }
+    },
+    {
+      "scenario_id": "C2",
+      "name": "Equal tiers from different teams go by card ID",
+      "description": "Three tier 5 OL cards from two teams, listed out of order. The lowest card ID takes ol1.",
+      "input": {
+        "owned_cards": [
+          {
+            "card_uid": "CR5OL0273",
+            "name": "Chowder Hermi",
+            "team": "Creature",
+            "position": "OL",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "AL5OL0630",
+            "name": "Sinnoo Ingite",
+            "team": "Alien",
+            "position": "OL",
+            "tier": 5,
+            "quantity": 1
+          },
+          {
+            "card_uid": "AL5OL0628",
+            "name": "Ion Othna",
+            "team": "Alien",
+            "position": "OL",
+            "tier": 5,
+            "quantity": 1
+          }
+        ]
+      },
+      "expected": {
+        "lineup": [
+          {
+            "slot": "qb",
+            "card_uid": null
+          },
+          {
+            "slot": "rb",
+            "card_uid": null
+          },
+          {
+            "slot": "ol1",
+            "card_uid": "AL5OL0628"
+          },
+          {
+            "slot": "ol2",
+            "card_uid": "AL5OL0630"
+          },
+          {
+            "slot": "ol3",
+            "card_uid": "CR5OL0273"
+          },
+          {
+            "slot": "r1",
+            "card_uid": null
+          },
+          {
+            "slot": "r2",
+            "card_uid": null
+          },
+          {
+            "slot": "dl1",
+            "card_uid": null
+          },
+          {
+            "slot": "dl2",
+            "card_uid": null
+          },
+          {
+            "slot": "dl3",
+            "card_uid": null
+          },
+          {
+            "slot": "db1",
+            "card_uid": null
+          },
+          {
+            "slot": "db2",
+            "card_uid": null
+          },
+          {
+            "slot": "s1",
+            "card_uid": null
+          },
+          {
+            "slot": "s2",
+            "card_uid": null
+          }
+        ],
+        "lineup_cards": "qb: rb: ol1:AL5OL0628 ol2:AL5OL0630 ol3:CR5OL0273 r1: r2: dl1: dl2: dl3: db1: db2: s1: s2:",
+        "benched": []
+      }
+    },
+    {
+      "scenario_id": "C3",
+      "name": "A better card pushes the last starter at its position to the bench",
+      "description": "The starter cards plus one tier 5 OL. It takes ol1, two tier 2 OL fill ol2 and ol3, HE2OL0017 is benched.",
+      "input": {
+        "owned_cards": [
+          {
+            "card_uid": "HE1QB0040",
+            "name": "Rock Mason",
+            "team": "Hellion",
+            "position": "QB",
+            "tier": 1,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2RB0014",
+            "name": "Chaos Boon",
+            "team": "Hellion",
+            "position": "RB",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2OL0015",
+            "name": "Arcane Chronos",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2OL0016",
+            "name": "Thunder Hooch",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2OL0017",
+            "name": "Merlin Thor",
+            "team": "Hellion",
+            "position": "OL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2R0018",
+            "name": "Hyde Lightning",
+            "team": "Hellion",
+            "position": "R",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2R0019",
+            "name": "Scandal Menace",
+            "team": "Hellion",
+            "position": "R",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DL0022",
+            "name": "Doom Aiyana",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DL0023",
+            "name": "Gunner Duke",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DL0024",
+            "name": "Hector Destiny",
+            "team": "Hellion",
+            "position": "DL",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DB0025",
+            "name": "Steele Nymph",
+            "team": "Hellion",
+            "position": "DB",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2DB0026",
+            "name": "Torment Dot",
+            "team": "Hellion",
+            "position": "DB",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2S0020",
+            "name": "Hades Odin",
+            "team": "Hellion",
+            "position": "S",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "HE2S0021",
+            "name": "Bullet Rags",
+            "team": "Hellion",
+            "position": "S",
+            "tier": 2,
+            "quantity": 1
+          },
+          {
+            "card_uid": "CR5OL0273",
+            "name": "Chowder Hermi",
+            "team": "Creature",
+            "position": "OL",
+            "tier": 5,
+            "quantity": 1
+          }
+        ]
+      },
+      "expected": {
+        "lineup": [
+          {
+            "slot": "qb",
+            "card_uid": "HE1QB0040"
+          },
+          {
+            "slot": "rb",
+            "card_uid": "HE2RB0014"
+          },
+          {
+            "slot": "ol1",
+            "card_uid": "CR5OL0273"
+          },
+          {
+            "slot": "ol2",
+            "card_uid": "HE2OL0015"
+          },
+          {
+            "slot": "ol3",
+            "card_uid": "HE2OL0016"
+          },
+          {
+            "slot": "r1",
+            "card_uid": "HE2R0018"
+          },
+          {
+            "slot": "r2",
+            "card_uid": "HE2R0019"
+          },
+          {
+            "slot": "dl1",
+            "card_uid": "HE2DL0022"
+          },
+          {
+            "slot": "dl2",
+            "card_uid": "HE2DL0023"
+          },
+          {
+            "slot": "dl3",
+            "card_uid": "HE2DL0024"
+          },
+          {
+            "slot": "db1",
+            "card_uid": "HE2DB0025"
+          },
+          {
+            "slot": "db2",
+            "card_uid": "HE2DB0026"
+          },
+          {
+            "slot": "s1",
+            "card_uid": "HE2S0020"
+          },
+          {
+            "slot": "s2",
+            "card_uid": "HE2S0021"
+          }
+        ],
+        "lineup_cards": "qb:HE1QB0040 rb:HE2RB0014 ol1:CR5OL0273 ol2:HE2OL0015 ol3:HE2OL0016 r1:HE2R0018 r2:HE2R0019 dl1:HE2DL0022 dl2:HE2DL0023 dl3:HE2DL0024 db1:HE2DB0025 db2:HE2DB0026 s1:HE2S0020 s2:HE2S0021",
+        "benched": [
+          "HE2OL0017"
+        ]
+      }
+    },
+    {
+      "scenario_id": "C4",
+      "name": "Three copies of one card fill one slot",
+      "description": "One tier 5 OL owned three times. It plays ol1 only; ol2 and ol3 stay empty.",
+      "input": {
+        "owned_cards": [
+          {
+            "card_uid": "AL5OL0628",
+            "name": "Ion Othna",
+            "team": "Alien",
+            "position": "OL",
+            "tier": 5,
+            "quantity": 3
+          }
+        ]
+      },
+      "expected": {
+        "lineup": [
+          {
+            "slot": "qb",
+            "card_uid": null
+          },
+          {
+            "slot": "rb",
+            "card_uid": null
+          },
+          {
+            "slot": "ol1",
+            "card_uid": "AL5OL0628"
+          },
+          {
+            "slot": "ol2",
+            "card_uid": null
+          },
+          {
+            "slot": "ol3",
+            "card_uid": null
+          },
+          {
+            "slot": "r1",
+            "card_uid": null
+          },
+          {
+            "slot": "r2",
+            "card_uid": null
+          },
+          {
+            "slot": "dl1",
+            "card_uid": null
+          },
+          {
+            "slot": "dl2",
+            "card_uid": null
+          },
+          {
+            "slot": "dl3",
+            "card_uid": null
+          },
+          {
+            "slot": "db1",
+            "card_uid": null
+          },
+          {
+            "slot": "db2",
+            "card_uid": null
+          },
+          {
+            "slot": "s1",
+            "card_uid": null
+          },
+          {
+            "slot": "s2",
+            "card_uid": null
+          }
+        ],
+        "lineup_cards": "qb: rb: ol1:AL5OL0628 ol2: ol3: r1: r2: dl1: dl2: dl3: db1: db2: s1: s2:",
+        "benched": []
+      }
+    }
+  ],
+  "validator_cases": [
+    {
+      "case_id": "V1",
+      "name": "Starter lineup, all cards distinct",
+      "lineup_cards": "qb:HE1QB0040 rb:HE2RB0014 ol1:HE2OL0015 ol2:HE2OL0016 ol3:HE2OL0017 r1:HE2R0018 r2:HE2R0019 dl1:HE2DL0022 dl2:HE2DL0023 dl3:HE2DL0024 db1:HE2DB0025 db2:HE2DB0026 s1:HE2S0020 s2:HE2S0021",
+      "valid": true,
+      "repeated_cards": []
+    },
+    {
+      "case_id": "V2",
+      "name": "One card in two OL slots",
+      "lineup_cards": "qb:HE1QB0040 rb:HE2RB0014 ol1:HE2OL0015 ol2:HE2OL0015 ol3:HE2OL0017 r1:HE2R0018 r2:HE2R0019 dl1:HE2DL0022 dl2:HE2DL0023 dl3:HE2DL0024 db1:HE2DB0025 db2:HE2DB0026 s1:HE2S0020 s2:HE2S0021",
+      "valid": false,
+      "repeated_cards": [
+        "HE2OL0015"
+      ]
+    },
+    {
+      "case_id": "V3",
+      "name": "Several empty slots are not a repeated card",
+      "lineup_cards": "qb: rb: ol1:AL5OL0628 ol2: ol3: r1: r2: dl1: dl2: dl3: db1: db2: s1: s2:",
+      "valid": true,
+      "repeated_cards": []
+    }
+  ]
+}

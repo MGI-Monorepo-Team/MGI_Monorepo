@@ -1,0 +1,569 @@
+{
+  "format": "standings_scenarios",
+  "schema_version": 2,
+  "purpose": "Season standings with ties: placement and the season-end XP reward. Shared by the Python tests and the C# tests (SeasonStandings.PlacementOf).",
+  "constants": {
+    "points_per_win": 2,
+    "points_per_loss": 0,
+    "draws_possible": false,
+    "ranking_rule": "points descending, then wins descending. Placement = 1 + number of teams strictly ahead. No point differential or team_id step.",
+    "season_xp_rewards": [
+      {
+        "placement": 1,
+        "xp": 50
+      },
+      {
+        "placement": 2,
+        "xp": 30
+      },
+      {
+        "placement": 3,
+        "xp": 15
+      }
+    ],
+    "season_xp_rewards_source": "Assets/StreamingAssets/Progression/progression.json (xp_reward_rules.season_rewards). 4th place and below get 0.",
+    "code": [
+      "Assets/Scripts/Progression/Models/SeasonStandings.cs (feature/progression-xp-decisions)",
+      "Simulator/gos/engine.py shared_placement() (feature/simulator-v04)"
+    ]
+  },
+  "notes": [
+    "points = wins x 2, so ranking by points then wins is the same as ranking by wins. Both fields are given because the C# code reads both.",
+    "point_diff is informational. It never changes a placement. In tied groups it is deliberately different between teams.",
+    "season_xp is the base reward. All facility levels are 0, so no Film Room multiplier applies. Coaches never change season XP.",
+    "Each league is a complete season: every team plays games_per_team games and total wins equal total losses.",
+    "teams is in storage order. Placement must not depend on that order.",
+    "Expected values are calculated from the written rule, not copied from running the game."
+  ],
+  "scenarios": [
+    {
+      "scenario_id": "T1",
+      "schema_version": 2,
+      "name": "Two-way tie for 2nd (1, 2, 2, 4)",
+      "description": "Hellion and Elemental are level on points and wins. Both finish 2nd and the next team is 4th. Their point differentials differ and their team_id order is the opposite, so neither can break the tie.",
+      "input": {
+        "games_per_team": 10,
+        "facility_levels_all_zero": true,
+        "teams": [
+          {
+            "team_id": "Droid",
+            "is_player": false,
+            "wins": 8,
+            "losses": 2,
+            "points": 16,
+            "point_diff": 45
+          },
+          {
+            "team_id": "Hellion",
+            "is_player": true,
+            "wins": 5,
+            "losses": 5,
+            "points": 10,
+            "point_diff": 12
+          },
+          {
+            "team_id": "Elemental",
+            "is_player": false,
+            "wins": 5,
+            "losses": 5,
+            "points": 10,
+            "point_diff": -8
+          },
+          {
+            "team_id": "Creature",
+            "is_player": false,
+            "wins": 2,
+            "losses": 8,
+            "points": 4,
+            "point_diff": -49
+          }
+        ]
+      },
+      "expected": {
+        "standings": [
+          {
+            "team_id": "Droid",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Hellion",
+            "placement": 2,
+            "season_xp": 30
+          },
+          {
+            "team_id": "Elemental",
+            "placement": 2,
+            "season_xp": 30
+          },
+          {
+            "team_id": "Creature",
+            "placement": 4,
+            "season_xp": 0
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "T2",
+      "schema_version": 2,
+      "name": "Three-way tie for 1st (1, 1, 1, 4)",
+      "description": "Three teams share 1st, all three get the 1st-place reward, and the last team is 4th (nobody is 2nd or 3rd).",
+      "input": {
+        "games_per_team": 10,
+        "facility_levels_all_zero": true,
+        "teams": [
+          {
+            "team_id": "Hellion",
+            "is_player": true,
+            "wins": 6,
+            "losses": 4,
+            "points": 12,
+            "point_diff": 20
+          },
+          {
+            "team_id": "Droid",
+            "is_player": false,
+            "wins": 6,
+            "losses": 4,
+            "points": 12,
+            "point_diff": 9
+          },
+          {
+            "team_id": "Elemental",
+            "is_player": false,
+            "wins": 6,
+            "losses": 4,
+            "points": 12,
+            "point_diff": 3
+          },
+          {
+            "team_id": "Creature",
+            "is_player": false,
+            "wins": 2,
+            "losses": 8,
+            "points": 4,
+            "point_diff": -32
+          }
+        ]
+      },
+      "expected": {
+        "standings": [
+          {
+            "team_id": "Hellion",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Droid",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Elemental",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Creature",
+            "placement": 4,
+            "season_xp": 0
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "T3",
+      "schema_version": 2,
+      "name": "Tie at 3rd: both teams get the 15 XP reward (1, 2, 3, 3)",
+      "description": "Creature and Hellion are level for 3rd. Both finish 3rd and both get the 3rd-place reward of 15 XP. The player is stored last and has the worse point differential.",
+      "input": {
+        "games_per_team": 10,
+        "facility_levels_all_zero": true,
+        "teams": [
+          {
+            "team_id": "Droid",
+            "is_player": false,
+            "wins": 8,
+            "losses": 2,
+            "points": 16,
+            "point_diff": 40
+          },
+          {
+            "team_id": "Elemental",
+            "is_player": false,
+            "wins": 6,
+            "losses": 4,
+            "points": 12,
+            "point_diff": 15
+          },
+          {
+            "team_id": "Creature",
+            "is_player": false,
+            "wins": 3,
+            "losses": 7,
+            "points": 6,
+            "point_diff": -25
+          },
+          {
+            "team_id": "Hellion",
+            "is_player": true,
+            "wins": 3,
+            "losses": 7,
+            "points": 6,
+            "point_diff": -30
+          }
+        ]
+      },
+      "expected": {
+        "standings": [
+          {
+            "team_id": "Droid",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Elemental",
+            "placement": 2,
+            "season_xp": 30
+          },
+          {
+            "team_id": "Creature",
+            "placement": 3,
+            "season_xp": 15
+          },
+          {
+            "team_id": "Hellion",
+            "placement": 3,
+            "season_xp": 15
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "T4",
+      "schema_version": 2,
+      "name": "Tie for 1st skips 2nd (1, 1, 3, 4)",
+      "description": "Two teams share 1st, so there is no 2nd place: the next team is 3rd and gets the 3rd-place reward.",
+      "input": {
+        "games_per_team": 10,
+        "facility_levels_all_zero": true,
+        "teams": [
+          {
+            "team_id": "Droid",
+            "is_player": false,
+            "wins": 7,
+            "losses": 3,
+            "points": 14,
+            "point_diff": 22
+          },
+          {
+            "team_id": "Hellion",
+            "is_player": true,
+            "wins": 7,
+            "losses": 3,
+            "points": 14,
+            "point_diff": 30
+          },
+          {
+            "team_id": "Elemental",
+            "is_player": false,
+            "wins": 4,
+            "losses": 6,
+            "points": 8,
+            "point_diff": -12
+          },
+          {
+            "team_id": "Creature",
+            "is_player": false,
+            "wins": 2,
+            "losses": 8,
+            "points": 4,
+            "point_diff": -40
+          }
+        ]
+      },
+      "expected": {
+        "standings": [
+          {
+            "team_id": "Droid",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Hellion",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Elemental",
+            "placement": 3,
+            "season_xp": 15
+          },
+          {
+            "team_id": "Creature",
+            "placement": 4,
+            "season_xp": 0
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "T5",
+      "schema_version": 2,
+      "name": "Every team level (1, 1, 1, 1)",
+      "description": "All four teams have the same record, so all four share 1st and all get the 1st-place reward.",
+      "input": {
+        "games_per_team": 10,
+        "facility_levels_all_zero": true,
+        "teams": [
+          {
+            "team_id": "Hellion",
+            "is_player": true,
+            "wins": 5,
+            "losses": 5,
+            "points": 10,
+            "point_diff": 10
+          },
+          {
+            "team_id": "Droid",
+            "is_player": false,
+            "wins": 5,
+            "losses": 5,
+            "points": 10,
+            "point_diff": -10
+          },
+          {
+            "team_id": "Elemental",
+            "is_player": false,
+            "wins": 5,
+            "losses": 5,
+            "points": 10,
+            "point_diff": 4
+          },
+          {
+            "team_id": "Creature",
+            "is_player": false,
+            "wins": 5,
+            "losses": 5,
+            "points": 10,
+            "point_diff": -4
+          }
+        ]
+      },
+      "expected": {
+        "standings": [
+          {
+            "team_id": "Hellion",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Droid",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Elemental",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Creature",
+            "placement": 1,
+            "season_xp": 50
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "T6",
+      "schema_version": 2,
+      "name": "Player stored last, level with the leader, still 1st",
+      "description": "The PR #94 bug: the player's team is stored last and used to lose every tie, so a player level with the leader got 2nd place. Placement must not depend on storage order.",
+      "input": {
+        "games_per_team": 10,
+        "facility_levels_all_zero": true,
+        "teams": [
+          {
+            "team_id": "Droid",
+            "is_player": false,
+            "wins": 7,
+            "losses": 3,
+            "points": 14,
+            "point_diff": 18
+          },
+          {
+            "team_id": "Elemental",
+            "is_player": false,
+            "wins": 4,
+            "losses": 6,
+            "points": 8,
+            "point_diff": -6
+          },
+          {
+            "team_id": "Creature",
+            "is_player": false,
+            "wins": 2,
+            "losses": 8,
+            "points": 4,
+            "point_diff": -30
+          },
+          {
+            "team_id": "Hellion",
+            "is_player": true,
+            "wins": 7,
+            "losses": 3,
+            "points": 14,
+            "point_diff": 18
+          }
+        ]
+      },
+      "expected": {
+        "standings": [
+          {
+            "team_id": "Droid",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Elemental",
+            "placement": 3,
+            "season_xp": 15
+          },
+          {
+            "team_id": "Creature",
+            "placement": 4,
+            "season_xp": 0
+          },
+          {
+            "team_id": "Hellion",
+            "placement": 1,
+            "season_xp": 50
+          }
+        ]
+      },
+      "note": "Old behavior (stable sort by points, player stored last) would give Hellion 2nd and 30 XP."
+    },
+    {
+      "scenario_id": "T7",
+      "schema_version": 2,
+      "name": "Eight teams, several ties (1, 1, 3, 4, 4, 6, 7, 7)",
+      "description": "A larger league with a tie for 1st, a clear 3rd, a tie for 4th and a tie for 7th. Only 1st to 3rd are paid.",
+      "input": {
+        "games_per_team": 10,
+        "facility_levels_all_zero": true,
+        "teams": [
+          {
+            "team_id": "Droid",
+            "is_player": false,
+            "wins": 8,
+            "losses": 2,
+            "points": 16,
+            "point_diff": 30
+          },
+          {
+            "team_id": "Hellion",
+            "is_player": true,
+            "wins": 8,
+            "losses": 2,
+            "points": 16,
+            "point_diff": 20
+          },
+          {
+            "team_id": "Elemental",
+            "is_player": false,
+            "wins": 7,
+            "losses": 3,
+            "points": 14,
+            "point_diff": 14
+          },
+          {
+            "team_id": "Creature",
+            "is_player": false,
+            "wins": 5,
+            "losses": 5,
+            "points": 10,
+            "point_diff": -3
+          },
+          {
+            "team_id": "Alien",
+            "is_player": false,
+            "wins": 5,
+            "losses": 5,
+            "points": 10,
+            "point_diff": 3
+          },
+          {
+            "team_id": "SewerBeast",
+            "is_player": false,
+            "wins": 3,
+            "losses": 7,
+            "points": 6,
+            "point_diff": -18
+          },
+          {
+            "team_id": "Vampire",
+            "is_player": false,
+            "wins": 2,
+            "losses": 8,
+            "points": 4,
+            "point_diff": -25
+          },
+          {
+            "team_id": "Demonoid",
+            "is_player": false,
+            "wins": 2,
+            "losses": 8,
+            "points": 4,
+            "point_diff": -21
+          }
+        ]
+      },
+      "expected": {
+        "standings": [
+          {
+            "team_id": "Droid",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Hellion",
+            "placement": 1,
+            "season_xp": 50
+          },
+          {
+            "team_id": "Elemental",
+            "placement": 3,
+            "season_xp": 15
+          },
+          {
+            "team_id": "Creature",
+            "placement": 4,
+            "season_xp": 0
+          },
+          {
+            "team_id": "Alien",
+            "placement": 4,
+            "season_xp": 0
+          },
+          {
+            "team_id": "SewerBeast",
+            "placement": 6,
+            "season_xp": 0
+          },
+          {
+            "team_id": "Vampire",
+            "placement": 7,
+            "season_xp": 0
+          },
+          {
+            "team_id": "Demonoid",
+            "placement": 7,
+            "season_xp": 0
+          }
+        ]
+      }
+    }
+  ]
+}
