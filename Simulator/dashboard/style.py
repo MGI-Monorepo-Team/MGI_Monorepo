@@ -43,5 +43,8 @@ CSS = f"""
   [data-testid="stVerticalBlockBorderWrapper"]:has(> [class*="st-key-chartcard-"]) {{ background: #FFFFFF;
       border-radius: 10px; border-color: {BORDER}; }}
   .footer {{ color: {MUTED}; font-size: .72rem; margin-top: .4rem; }}
+  .stale {{ background: #FFF6E5; border: 1px solid #F6D9A8; color: #8A5300; border-radius: 8px;
+            padding: 6px 12px; font-size: .8rem; margin-bottom: .8rem; display: inline-block; }}
+  .stale-dot {{ color: #8A5300; font-size: .74rem; margin-bottom: .3rem; }}
 </style>
 """

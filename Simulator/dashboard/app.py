@@ -41,6 +41,8 @@ with st.sidebar:
         setup_a, setup_b = inputs.setup_controls("a", ss.running), None
     st.caption("Coin rewards are placeholders.")
     with st.container(key="run-bar"):  # sticky at the bottom of the sidebar (see style.py)
+        if "ran" in ss and not ss.running and {"a": setup_a, **({"b": setup_b} if compare_on else {})} != ss.ran:
+            st.markdown('<div class="stale-dot">Settings changed</div>', unsafe_allow_html=True)
         run_clicked = st.button("Run comparison" if compare_on else "Run simulation", type="primary",
                                 use_container_width=True, disabled=ss.running)
         st.button("Reset to defaults", use_container_width=True, disabled=ss.running,
@@ -58,9 +60,13 @@ if run_clicked:
     ss.running, ss.pending = True, wanted
     st.rerun()
 if ss.running:
-    with st.spinner("Running the simulation..."):
+    big = max(s["players"] for s in ss.pending.values())
+    with st.spinner(f"Running the simulation. About {max(1, round(big / 5))} seconds per setup the first time."):
         p = ss.pending
-        result = compare(p["a"], p["b"]) if "b" in p else run(p["a"])
+        try:
+            result = compare(p["a"], p["b"]) if "b" in p else run(p["a"])
+        except Exception as err:  # an engine bug should not take the page down; old results stay
+            result = {"error": f"unexpected {type(err).__name__}: {err}"}
     if "error" in result:
         ss.error = result["error"]  # keep the old results on screen
     else:
@@ -86,6 +92,8 @@ st.markdown(f'<div class="run-line"><span class="chip">{chip}</span> Model {firs
             f'Seed {s["seed"]} · {players} player{"s" if players != 1 else ""} · {s["seasons"]} seasons</div>',
             unsafe_allow_html=True)
 
+if wanted != ran:
+    st.markdown('<div class="stale">Settings changed, press Run to update the results.</div>', unsafe_allow_html=True)
 if ss.error:
     st.error(f"Could not run: {ss.error}. The results below are from the last run.")
 
