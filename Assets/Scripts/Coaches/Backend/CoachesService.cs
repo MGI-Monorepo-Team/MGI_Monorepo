@@ -361,7 +361,7 @@ public static class CoachesService
     /// </summary>
     public static bool TryGetFireRefundPreview(string coachType, out string coachName, out int refundCoins, string playerId = null)
     {
-        playerId ??= LocalPlayerId;
+        playerId = ResolvePlayerId(playerId);
         coachName = string.Empty;
         refundCoins = 0;
         coachType = NormalizeCoachType(coachType);
