@@ -349,6 +349,7 @@ def match_reward(c, mode, team, state, won, coin_scale=1):
     if coin_scale != 1:
         coins = round(coins * coin_scale)
     state["xp"] += xp_gain; state["coins"] += coins
+    state["earned"] = state.get("earned", 0) + coins  # coins earned so far, for the dashboard summary
     return xp_gain, coins
 
 
@@ -391,6 +392,7 @@ def season_reward(c, mode, team, state, place, coin_scale=1):
     if coin_scale != 1:
         scoins = round(scoins * coin_scale)
     state["xp"] += sxp; state["coins"] += scoins
+    state["earned"] = state.get("earned", 0) + scoins
     return sxp, scoins
 
 
@@ -493,7 +495,8 @@ def close_season(sim, season_id, s, rec):
             sxp, scoins = season_reward(c, sim.mode, me, state, place)
             sim.player_seasons.append({"run": sim.run_i, "season": s,
                                        "win_rate": r["w"] / (r["w"] + r["l"]), "strength": strength(me, c),
-                                       "xp": state["xp"], "wallet": state["coins"], "placement": place})
+                                       "xp": state["xp"], "wallet": state["coins"], "placement": place,
+                                       "coins_earned": state["earned"]})
             if journey:
                 journey[-1]["season_bonus_xp"] = round(sxp, 2); journey[-1]["season_bonus_coins"] = scoins
                 journey[-1]["placement"] = place; journey[-1]["wallet"] = state["coins"]
