@@ -89,6 +89,31 @@ Same seed and config always give the same output. Each output folder gets a
 `run_info.json` with the seed, model version and schema version, and the report
 prints them at the top.
 
+## Run the dashboard
+
+```bash
+cd Simulator
+pip install -r requirements-dashboard.txt
+streamlit run dashboard/app.py
+```
+
+Full steps and tips: [dashboard/README.md](dashboard/README.md). Opens at http://localhost:8501. The default setup (100 players, 15 seasons) runs on first
+load and takes about 20 seconds; after that, any setup already run is instant (cached in the
+server process until it stops). New runs take about 1 second per 5 players.
+
+| File | What it does | Owner |
+|---|---|---|
+| `dashboard/runner.py` | The only module that imports `gos`: `run(settings)`, `compare(a, b)`, defaults, cache | Daniel |
+| `dashboard/app.py` | Page layout, run / loading / error states | Chinmay |
+| `dashboard/inputs.py` | Sidebar controls, Setup A and B | Chinmay |
+| `dashboard/cards.py`, `charts.py`, `data.py` | Summary cards, Plotly charts, data table and downloads | Chinmay |
+| `dashboard/style.py`, `.streamlit/config.toml` | Colors and CSS from the Figma file | Chinmay |
+
+`runner.run()` returns `info`, `summary`, `aggregates` (mean, 10th and 90th pct per season),
+`validation` and, for 50 players or fewer, the full `rows`. Bad settings come back as
+`{"error": message}`. Up to 100 players every player is validated; above that, the first 50.
+Coin values are placeholders. Not in this version: coach tier input, hosting, login.
+
 ## How it connects to the game
 
 The simulator is plain Python. It reads the game's data files but does not run
