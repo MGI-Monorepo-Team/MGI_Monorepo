@@ -5,6 +5,7 @@ Run from Simulator/:  streamlit run dashboard/app.py
 import streamlit as st
 
 import cards
+import charts
 import inputs
 import runner
 from style import CSS
@@ -88,3 +89,20 @@ else:
     if cards.problems(res):
         with st.expander("Validation problems", expanded=True):
             st.code("\n".join(cards.problems(res)), language=None)
+
+overview, data_tab = st.tabs(["Overview", "Data table"])
+with overview:
+    runs = charts.setups(res, is_compare)
+    keys = list(charts.CHARTS)
+    for row in range(0, len(keys), 3):
+        for col, key in zip(st.columns(3), keys[row:row + 3]):
+            with col, st.container(border=True, key=f"chartcard-{key}"):
+                st.markdown(f'<div class="chart-title">{charts.CHARTS[key][0]}</div>'
+                            f'<div class="chart-sub">{charts.subtitle(key, runs)}</div>', unsafe_allow_html=True)
+                st.plotly_chart(charts.figure(key, runs), use_container_width=True, config={"displayModeBar": False},
+                                key=f"chart-{key}")
+with data_tab:
+    st.caption("Data table: item 5.")
+
+st.markdown(f'<div class="footer">Engine {first["info"]["model"]} · {first["info"]["commit"]} · shared Unity '
+            f'configuration · coin rewards are placeholders</div>', unsafe_allow_html=True)

@@ -38,5 +38,10 @@ CSS = f"""
   .card.pass .value {{ color: {GREEN}; }}
   .card.fail {{ background: #FDEDED; border-color: #F5C6C6; }}
   .card.fail .value {{ color: #B42318; }}
+  .chart-title {{ font-weight: 600; font-size: .92rem; color: {INK}; }}
+  .chart-sub {{ font-size: .72rem; color: {MUTED}; margin-bottom: -.4rem; }}
+  [data-testid="stVerticalBlockBorderWrapper"]:has(> [class*="st-key-chartcard-"]) {{ background: #FFFFFF;
+      border-radius: 10px; border-color: {BORDER}; }}
+  .footer {{ color: {MUTED}; font-size: .72rem; margin-top: .4rem; }}
 </style>
 """
