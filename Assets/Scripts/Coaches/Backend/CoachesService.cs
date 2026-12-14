@@ -356,6 +356,36 @@ public static class CoachesService
     }
 
     /// <summary>
+    /// Read-only preview of the refund FireCoach would pay for the coach of the given type.
+    /// Uses the same formula as FireCoach. Returns false if no coach of that type is hired.
+    /// </summary>
+    public static bool TryGetFireRefundPreview(string coachType, out string coachName, out int refundCoins, string playerId = null)
+    {
+        playerId = ResolvePlayerId(playerId);
+        coachName = string.Empty;
+        refundCoins = 0;
+        coachType = NormalizeCoachType(coachType);
+
+        var state = LoadTeamState(playerId);
+        var coachId = state == null ? null : GetAssignedCoachId(state, coachType);
+        if (string.IsNullOrEmpty(coachId)) return false;
+
+        var coach = GetCoachById(coachId);
+        coachName = coach != null ? coach.coach_name : coachId;
+
+        var contract = GetActiveContracts(playerId).FirstOrDefault(c =>
+            string.Equals(NormalizeCoachType(c.coach_type), coachType, StringComparison.Ordinal));
+        if (contract != null)
+        {
+            int hireCost = Mathf.RoundToInt(contract.salary * 1_000_000f / 52f);
+            int length = Math.Max(contract.contract_length, 1);
+            int gamesServed = Mathf.Clamp(contract.games_served, 0, length);
+            refundCoins = Mathf.RoundToInt(hireCost * REFUND_RATE * (1f - (float)gamesServed / length));
+        }
+        return true;
+    }
+
+    /// <summary>
     /// Removes the coach of the given type from the team's state and contracts,
     /// then refunds the weekly salary and publishes a fire_coach event.
     /// </summary>
