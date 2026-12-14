@@ -29,13 +29,8 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
     private string _currentSeasonPath;
     private string _currentPlayerId;
 
-    // XP Reward Rules
-    private static readonly int XP_MATCH_PLAYED = 5;
-    private static readonly int XP_WIN = 10;
-    private static readonly int XP_LOSS = 2;
-    private static readonly int XP_1ST_PLACE = 50;
-    private static readonly int XP_2ND_PLACE = 30;
-    private static readonly int XP_3RD_PLACE = 15;
+    // XP amounts (match, weekly training, season placement) are not constants here: they
+    // come from progression.json via ProgressionService.GetXpRewardRules().
 
     private void Awake()
     {
@@ -139,9 +134,11 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
             // Save season data
             SaveSeasonData(seasonData);
 
-            // Fresh progression for this season's player (history scoped to player_id)
+            // XP is career XP: a new season keeps the player's existing XP, tier and history
+            // (it used to be cleared here). GetState only creates a zeroed state for a player
+            // who has none yet. Season-specific grants carry the season id in their event id,
+            // so a new season never collides with an earlier one's idempotency keys.
             _currentPlayerId = playerTeam.player_id;
-            EnsureProgressionService()?.ClearPlayerProgression(_currentPlayerId);
             EnsureProgressionService()?.GetState(_currentPlayerId, createIfMissing: true);
             Debug.Log($"[LocalSeasonBackend] Season created: {seasonData.season_id} with {seasonData.teams.Count} teams (player: {playerTeam.player_id})");
             onSuccess?.Invoke(seasonData);
@@ -173,30 +170,18 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
             var playerTeam = currentSeason.teams.FirstOrDefault(t => t.is_player_team);
             bool playerWonThisWeek = false;
 
-            var reader = new GameOutcomeReader();
-            var teamIds = currentSeason.teams
-                .Where(team => team != null)
-                .Select(team => team.team_id)
-                .ToList();
-
-            if (reader.TryGetWeek(currentSeason.season_id, currentSeason.current_week, teamIds,
-                    out var simulatedOutcomes, out var outcomeError))
+            var random = new System.Random();
+            foreach (var team in currentSeason.teams)
             {
-                playerWonThisWeek = ApplySimulatorOutcomes(currentSeason, simulatedOutcomes, playerTeam);
-                AwardSimulatorCoinReward(simulatedOutcomes, playerTeam);
-                Debug.Log($"[LocalSeasonBackend] Applied {simulatedOutcomes.Count} simulator outcomes for week {currentSeason.current_week}.");
-            }
-            else
-            {
-                if (!string.IsNullOrEmpty(outcomeError))
-                {
-                    Debug.LogWarning($"[LocalSeasonBackend] Ignoring invalid simulator outcomes: {outcomeError}");
-                }
+                if (team == null || team.stats == null) continue;
 
-                playerWonThisWeek = SimulateLocalWeek(currentSeason.teams, playerTeam);
+                bool won = random.NextDouble() > 0.5;
+                ApplyMatchResult(team, won);
+                if (team == playerTeam)
+                    playerWonThisWeek = won;
             }
 
-            // Award match XP: played (5) + win bonus (+10) or loss bonus (+2)
+            // Award this week's XP: the match, then the weekly training beat (same tick).
             if (playerTeam != null)
             {
                 if (string.IsNullOrEmpty(playerTeam.player_id))
@@ -206,11 +191,21 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
                 else
                 {
                     AwardMatchXp(playerTeam.player_id, currentSeason.season_id, currentSeason.current_week, playerWonThisWeek);
+                    AwardTrainingXp(playerTeam.player_id, currentSeason.season_id, currentSeason.current_week);
                 }
             }
             else
             {
                 Debug.LogWarning("[LocalSeasonBackend] No player team found in season");
+            }
+
+            // The final week closes the season: pay out the placement reward. The guard at the
+            // top of this method means the final week is only ever simulated once per season.
+            if (currentSeason.current_week >= currentSeason.total_weeks)
+            {
+                AwardSeasonRewards(currentSeason,
+                    message => Debug.Log($"[LocalSeasonBackend] Season complete: {message}"),
+                    error => Debug.LogError($"[LocalSeasonBackend] Season reward failed: {error}"));
             }
 
             // Save updated season
@@ -227,47 +222,6 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
         }
     }
 
-    private static bool ApplySimulatorOutcomes(SeasonSaveData season, IEnumerable<GameOutcomeRecord> outcomes, TeamSaveData playerTeam)
-    {
-        var teamsById = season.teams.ToDictionary(team => team.team_id);
-        var playerWon = false;
-
-        foreach (var outcome in outcomes)
-        {
-            var home = teamsById[outcome.home_team_id];
-            var away = teamsById[outcome.away_team_id];
-            ApplyMatchResult(home, outcome.winner_team_id == home.team_id);
-            ApplyMatchResult(away, outcome.winner_team_id == away.team_id);
-
-            if (playerTeam != null && outcome.winner_team_id == playerTeam.team_id)
-            {
-                playerWon = true;
-            }
-        }
-
-        return playerWon;
-    }
-
-    private static bool SimulateLocalWeek(IEnumerable<TeamSaveData> teams, TeamSaveData playerTeam)
-    {
-        var random = new System.Random();
-        var playerWon = false;
-
-        foreach (var team in teams)
-        {
-            if (team == null || team.stats == null) continue;
-
-            var won = random.NextDouble() > 0.5;
-            ApplyMatchResult(team, won);
-            if (team == playerTeam)
-            {
-                playerWon = won;
-            }
-        }
-
-        return playerWon;
-    }
-
     private static void ApplyMatchResult(TeamSaveData team, bool won)
     {
         if (won) team.stats.wins++;
@@ -275,31 +229,6 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
 
         team.stats.total_matches++;
         team.stats.points = team.stats.wins * 2;
-    }
-
-    private static void AwardSimulatorCoinReward(IEnumerable<GameOutcomeRecord> outcomes, TeamSaveData playerTeam)
-    {
-        if (playerTeam == null || string.IsNullOrWhiteSpace(playerTeam.player_id))
-        {
-            return;
-        }
-
-        var playerOutcome = outcomes.FirstOrDefault(outcome =>
-            outcome.home_team_id == playerTeam.team_id || outcome.away_team_id == playerTeam.team_id);
-        if (playerOutcome == null)
-        {
-            return;
-        }
-
-        if (!GameOutcomeRewardProcessor.TryApplyCoinReward(new EconomyService(), playerOutcome,
-                playerTeam.player_id, out var applied))
-        {
-            Debug.LogWarning($"[LocalSeasonBackend] Could not apply simulator reward for event '{playerOutcome.event_id}'.");
-        }
-        else if (applied)
-        {
-            Debug.Log($"[LocalSeasonBackend] Applied {playerOutcome.coin_reward} coin reward for simulator event '{playerOutcome.event_id}'.");
-        }
     }
 
   
@@ -379,8 +308,10 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
     }
 
     /// <summary>
-    /// Awards season-end XP rewards based on final standings
-    /// Provides bonus XP for 1st (50), 2nd (30), 3rd (15) place finishes
+    /// Awards season-end XP based on final standings: 1st, 2nd and 3rd place are rewarded
+    /// (amounts from progression.json), nothing below 3rd. Called when the final week is
+    /// simulated. The grant id is derived from the season, so calling this twice for the same
+    /// season cannot pay out twice.
     /// </summary>
     public void AwardSeasonRewards(SeasonSaveData seasonData, Action<string> onSuccess, Action<string> onError = null)
     {
@@ -391,59 +322,51 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
                 throw new ArgumentException("Invalid season data");
             }
 
-            // Sort teams by points (ranking)
-            var rankedTeams = seasonData.teams
-                .Where(t => t != null && t.is_player_team)
-                .OrderByDescending(t => t.stats.points)
-                .ToList();
+            var progression = EnsureProgressionService();
+            var rules = progression?.GetXpRewardRules();
+            if (rules == null)
+            {
+                throw new InvalidOperationException("XP reward rules are unavailable (progression.json), so no season reward can be awarded");
+            }
 
-            if (rankedTeams.Count == 0)
+            var playerTeam = seasonData.teams.FirstOrDefault(t => t != null && t.is_player_team);
+            if (playerTeam == null)
             {
                 throw new Exception("No player team found in season data");
             }
 
-            var playerTeam = rankedTeams.First();
-            int placement = 1;
-            int xpReward = 0;
+            // Same ranking the hub displays. Teams tied on points and wins share the better
+            // placement, so a tie is never decided by the order teams are stored in.
+            int placement = SeasonStandings.PlacementOf(seasonData.teams, playerTeam);
 
-            // Determine placement and reward
-            // This is simplified - in a real scenario, you'd rank all teams
-            var allTeamsByPoints = seasonData.teams
-                .Where(t => t != null && t.stats != null)
-                .OrderByDescending(t => t.stats.points)
-                .ToList();
+            // League rank first: unlike the XP reward it also applies below 3rd place (a bottom
+            // finish is relegated). Counted once per season, so a repeat call changes nothing.
+            int teamCount = seasonData.teams.Count(t => t != null);
+            string rankMessage = string.Empty;
+            if (progression.ApplySeasonPlacement(playerTeam.player_id, seasonData.season_id, placement, teamCount, out var rankChange)
+                && rankChange.from_rank != rankChange.to_rank)
+            {
+                rankMessage = $"; league rank {rankChange.from_rank} -> {rankChange.to_rank}";
+            }
 
-            placement = allTeamsByPoints.FindIndex(t => t.is_player_team) + 1;
-
-            if (placement == 1)
-            {
-                xpReward = XP_1ST_PLACE;
-            }
-            else if (placement == 2)
-            {
-                xpReward = XP_2ND_PLACE;
-            }
-            else if (placement == 3)
-            {
-                xpReward = XP_3RD_PLACE;
-            }
-            else
+            int xpReward = rules.SeasonRewardForPlacement(placement);
+            if (xpReward <= 0)
             {
                 // No reward for 4th place or lower
-                Debug.Log($"[LocalSeasonBackend] Player team finished {placement}th - no season reward");
-                onSuccess?.Invoke("No reward for this placement");
+                Debug.Log($"[LocalSeasonBackend] Player team finished {placement}th - no season reward{rankMessage}");
+                onSuccess?.Invoke("No reward for this placement" + rankMessage);
                 return;
             }
 
-            // Award the XP
-            _progressionService?.AddXp(
+            // Award the XP (one grant per season: the id repeats if this is called again)
+            progression.AddXp(
                 playerTeam.player_id,
                 xpReward,
                 "season_reward",
-                Guid.NewGuid().ToString());
+                $"{seasonData.season_id}:season_reward");
             SaveProgressionDataToJson(playerTeam.player_id);
             Debug.Log($"[LocalSeasonBackend] Season reward awarded: {xpReward} XP for {placement} place finish");
-            onSuccess?.Invoke($"Awarded {xpReward} XP for {placement} place finish");
+            onSuccess?.Invoke($"Awarded {xpReward} XP for {placement} place finish{rankMessage}");
         }
         catch (Exception ex)
         {
@@ -457,18 +380,34 @@ public class LocalSeasonBackend : MonoBehaviour, ISeasonBackend
     #region Helper Methods
 
     /// <summary>
-    /// Single grant per match: 5 XP played + win (+10) or loss (+2) bonus.
+    /// Single grant per match: the played amount plus the win or loss bonus, all from
+    /// progression.json (xp_reward_rules).
     /// </summary>
     private void AwardMatchXp(string playerId, string seasonId, int week, bool playerWon)
     {
         var progression = EnsureProgressionService();
-        if (progression == null) return;
+        var rules = progression?.GetXpRewardRules();
+        if (rules == null) return;
 
-        int totalXp = XP_MATCH_PLAYED + (playerWon ? XP_WIN : XP_LOSS);
+        int totalXp = rules.MatchXp(playerWon);
         string source = playerWon ? "match_win" : "match_loss";
         string eventId = $"{seasonId}:week:{week}:match";
 
         progression.AddXp(playerId, totalXp, source, eventId);
+    }
+
+    /// <summary>
+    /// One small training grant per simulated week, alongside the match. The "training"
+    /// source is what makes Facilities apply the Weight Room multiplier. Recovery is
+    /// deliberately not an XP source.
+    /// </summary>
+    private void AwardTrainingXp(string playerId, string seasonId, int week)
+    {
+        var progression = EnsureProgressionService();
+        var rules = progression?.GetXpRewardRules();
+        if (rules == null || rules.training_per_week <= 0) return;
+
+        progression.AddXp(playerId, rules.training_per_week, "training", $"{seasonId}:week:{week}:training");
     }
 
     private PlayerProgressionSaveData ConvertToLegacyFormat(PlayerProgressionState state)

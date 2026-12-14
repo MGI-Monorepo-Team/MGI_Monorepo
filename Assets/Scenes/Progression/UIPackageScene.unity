@@ -13963,6 +13963,7 @@ MonoBehaviour:
   titleText: {fileID: 6928670426622481174}
   tableParent: {fileID: 2063884230}
   rowPrefab: {fileID: 394382730}
+  rankInfoText: {fileID: 8450663957123528193}
 --- !u!224 &5347228806415454393
 RectTransform:
   m_ObjectHideFlags: 0

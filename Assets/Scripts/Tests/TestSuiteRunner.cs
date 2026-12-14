@@ -98,7 +98,7 @@ public static class TestSuiteRunner
             {
                 Name = "progression-facilities",
                 Subsystem = "Facilities -> Progression and Economy",
-                Description = "Facility XP multipliers, upgrades, and insufficient-funds gating.",
+                Description = "Facility XP multipliers, upgrades, insufficient-funds gating, and the Progression-tier upgrade gate.",
                 Run = ProgressionUnitTests.RunFacilitiesSuite
             },
             new SuiteDefinition
@@ -107,6 +107,13 @@ public static class TestSuiteRunner
                 Subsystem = "CCAS -> Progression and Economy",
                 Description = "Pack purchase cost gating, duplicate-card XP, and event idempotency.",
                 Run = ProgressionUnitTests.RunCcasSuite
+            },
+            new SuiteDefinition
+            {
+                Name = "progression-coaches",
+                Subsystem = "Coaches -> Progression and Economy",
+                Description = "Per-coach and synergy XP bonuses on top of Facilities, win-only scoping, duplicate-card exemption, firing, and hire cost gating.",
+                Run = ProgressionUnitTests.RunCoachesSuite
             },
             new SuiteDefinition
             {
@@ -131,6 +138,13 @@ public static class TestSuiteRunner
             },
             new SuiteDefinition
             {
+                Name = "economy-event-idempotency",
+                Subsystem = "Economy event rewards",
+                Description = "A stable event ID can add a wallet reward at most once.",
+                Run = EconomyEventIdempotencyTests.RunSuite
+            },
+            new SuiteDefinition
+            {
                 Name = "ccas-boundary",
                 Subsystem = "CCAS -> Progression; Facilities and Coaches boundary",
                 Description = "Duplicate-card XP remains owned by CCAS despite facility upgrades and active coaches.",
@@ -149,20 +163,6 @@ public static class TestSuiteRunner
                 Subsystem = "Shared identity -> CCAS, Economy, Facilities, Coaches, Progression",
                 Description = "A non-default active player profile stays consistent across the five game services.",
                 Run = CanonicalPlayerIdIntegrationTests.RunSuite
-            },
-            new SuiteDefinition
-            {
-                Name = "game-outcomes",
-                Subsystem = "Game outcome simulator -> Progression",
-                Description = "Validates complete simulator result weeks before LocalSeasonBackend applies them.",
-                Run = GameOutcomeReaderTests.RunSuite
-            },
-            new SuiteDefinition
-            {
-                Name = "game-outcome-rewards",
-                Subsystem = "Game outcome simulator -> Economy",
-                Description = "Applies simulator coin rewards once per stable result event.",
-                Run = GameOutcomeRewardTests.RunSuite
             },
             new SuiteDefinition
             {
@@ -270,14 +270,15 @@ public static class TestSuiteRunner
         report.AppendLine("| `ProgressionUnitTests` | ProgressionService, LocalSeasonBackend, FacilitiesService | Automated Unity batch suite |");
         report.AppendLine("| `ProgressionUnitTests.RunFacilitiesIntegration` | FacilitiesService -> ProgressionService and EconomyService | Automated Unity batch suite |");
         report.AppendLine("| `ProgressionUnitTests.RunCcasIntegration` | CCASService -> ProgressionService and EconomyService | Automated Unity batch suite |");
+        report.AppendLine("| `ProgressionUnitTests.RunCoachesIntegration` | CoachesService -> ProgressionService and EconomyService | Automated Unity batch suite |");
         report.AppendLine("| `CCASUnitTests` | CCASService, EconomyService, ProgressionService, FacilitiesService, CoachesService, EventBus, catalog/config loaders | Automated Unity batch suite |");
         report.AppendLine("| `CCASProgressionIntegrationTests` | CCASService -> ProgressionService | Automated Unity integration suite |");
         report.AppendLine("| `CCASEconomyIntegrationTests` | CCASService -> EconomyService | Automated Unity integration suite |");
+        report.AppendLine("| `EconomyEventIdempotencyTests` | EconomyService stable event rewards | Automated Unity service suite |");
         report.AppendLine("| `CCASFacilitiesCoachesBoundaryIntegrationTests` | CCAS duplicate XP boundary; FacilitiesService and CoachesService must not modify it | Automated Unity integration suite |");
         report.AppendLine("| `CCASSceneSmokeTests` | CCAS scene asset, services, inspector wiring, and core panel navigation | Automated Unity editor smoke suite |");
         report.AppendLine("| `CanonicalPlayerIdIntegrationTests` | PlayerIdProvider -> CCAS, Economy, Facilities, Coaches, Progression | Automated Unity integration suite |");
-        report.AppendLine("| `GameOutcomeReaderTests` | Game outcome simulator output -> LocalSeasonBackend | Automated Unity file-contract suite |");
-        report.AppendLine("| `GameOutcomeRewardTests` | Game outcome simulator output -> EconomyService | Automated Unity idempotency suite |");
+        report.AppendLine("| `WeeklyGameOutcomeEngineTests` | In-game roster and coach inputs -> deterministic weekly outcome contract | Automated Unity integration suite |");
         report.AppendLine("| `EconomyServiceSmokeTestRunner` | EconomyService wallet, currency, spending, transactions, and events | Manual Play Mode/context-menu diagnostic; does not fail the process |");
         report.AppendLine("| `EconomyServiceJsonOperationsTester` | Economy JSON files | Manual inspector utility |");
         report.AppendLine("| `SystemTester` | SaveLoadLogic, RuntimeValidator, StatusDeltaChecker, CoachManager | Manual coroutine/scene diagnostic |");
@@ -319,7 +320,7 @@ public static class TestSuiteRunner
         report.AppendLine("MGI_TESTS=ccas-economy Unity -batchmode -projectPath <path-to-MGI_Monorepo> -executeMethod TestSuiteRunner.RunSelected -quit -logFile <path-to-log>");
         report.AppendLine("```");
         report.AppendLine();
-        report.AppendLine("Available selections: `progression`, `progression-facilities`, `progression-ccas`, `ccas`, `ccas-progression`, `ccas-economy`, `ccas-boundary`, `ccas-scene-smoke`, `canonical-player-id`, `game-outcomes`, `game-outcome-rewards`, or `all`.");
+        report.AppendLine("Available selections: `progression`, `progression-facilities`, `progression-ccas`, `progression-coaches`, `ccas`, `ccas-progression`, `ccas-economy`, `economy-event-idempotency`, `ccas-boundary`, `ccas-scene-smoke`, `canonical-player-id`, `game-outcome-engine`, or `all`.");
 
         File.WriteAllText(reportPath, report.ToString());
     }

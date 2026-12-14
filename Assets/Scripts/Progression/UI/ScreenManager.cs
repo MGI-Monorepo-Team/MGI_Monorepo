@@ -1,6 +1,8 @@
 using UnityEngine;
 using TMPro;
 using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine.UI;
 
 
@@ -26,6 +28,11 @@ public class ScreenManager : MonoBehaviour
     public TextMeshProUGUI resultText;
     public TextMeshProUGUI xpEarnedText;
     public TextMeshProUGUI rewardText;
+
+    // The hub's "Progress Rewards: ..." line. If left unassigned it is found by name on the hub
+    // screen, which comes from the Screen_Hub prefab.
+    public TextMeshProUGUI rewardsLineText;
+    private const string RewardsLineObjectName = "RewardsLine";
 
 
 
@@ -122,6 +129,42 @@ public class ScreenManager : MonoBehaviour
         bracketUI?.RefreshBracket();
     }
 
+    private const int LeagueLineFontSize = 18;
+
+    // This line used to be fixed prefab text ("Bronze Tier (Next: Silver @ 1000)") that never
+    // changed and named tiers the game does not have.
+    private void UpdateRewardsLine()
+    {
+        if (rewardsLineText == null && screenHub != null)
+        {
+            var line = screenHub.transform.Find(RewardsLineObjectName);
+            if (line != null) rewardsLineText = line.GetComponent<TextMeshProUGUI>();
+        }
+
+        if (rewardsLineText == null || seasonManager == null) return;
+
+        string text = DescribeTierProgress(seasonManager.AllTiers, seasonManager.PlayerTier);
+        if (text != null) rewardsLineText.text = text;
+    }
+
+    /// <summary>
+    /// "Progress Rewards: Pro Tier (Next: All-Star @ 100)", or "... (highest tier reached)" on
+    /// the top tier. Names and thresholds come from progression.json. Null if the tier is
+    /// unknown (for example while the config is not loaded).
+    /// </summary>
+    public static string DescribeTierProgress(IReadOnlyDictionary<string, TierData> tiers, string currentTierKey)
+    {
+        if (tiers == null || string.IsNullOrEmpty(currentTierKey) || !tiers.TryGetValue(currentTierKey, out var current))
+            return null;
+
+        var next = tiers.Values.Where(t => t.min_xp > current.min_xp).OrderBy(t => t.min_xp).FirstOrDefault();
+        string progress = next != null
+            ? $"Next: {next.display_name} @ {next.min_xp}"
+            : "highest tier reached";
+
+        return $"Progress Rewards: {current.display_name} Tier ({progress})";
+    }
+
     public void UpdateHubDisplay()
     {
         if (seasonManager == null)
@@ -144,9 +187,17 @@ public class ScreenManager : MonoBehaviour
         if (tierText != null)
             tierText.text = $"Tier: {seasonManager.PlayerTier}";
 
+        UpdateRewardsLine();
+
 
         if (rankText != null)
-        rankText.text = $"Rank: {seasonManager.PlayerRank} / {seasonManager.Teams.Count}";
+        {
+            // The hub's rank box is one narrow row (200 x 50): on one line the league name
+            // wrapped three times over the XP text below it. A smaller second line fits.
+            string league = seasonManager.PlayerLeagueRank;
+            rankText.text = $"Rank: {seasonManager.PlayerRank} / {seasonManager.Teams.Count}"
+                + (string.IsNullOrEmpty(league) ? string.Empty : $"\n<size={LeagueLineFontSize}>{league} League</size>");
+        }
 
     }
     public void OnSimulateNextWeek()

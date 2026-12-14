@@ -10,6 +10,7 @@ public class BracketUI : MonoBehaviour
     public TextMeshProUGUI titleText;
     public Transform tableParent;
     public GameObject rowPrefab;
+    public TextMeshProUGUI rankInfoText;
 
     private SeasonManager subscribedManager;
 
@@ -71,10 +72,20 @@ public class BracketUI : MonoBehaviour
             .ThenByDescending(t => t.stats.wins)
             .ToList();
 
-        int rank = 1;
+        // The "you are currently ranked" line used to be fixed placeholder text from the scene.
+        if (rankInfoText != null)
+        {
+            int playerRank = sm.PlayerRank;
+            rankInfoText.text = playerRank > 0
+                ? $"You are currently ranked {SeasonStandings.Ordinal(playerRank)}"
+                : string.Empty;
+        }
 
         foreach (var team in standings)
         {
+            // Same shared placement as the hub and the season reward: tied teams show the
+            // same number, not consecutive row numbers.
+            int rank = SeasonStandings.PlacementOf(sm.Teams, team);
             var row = Instantiate(rowPrefab, tableParent);
             
             var fields = row.GetComponentsInChildren<TextMeshProUGUI>();
@@ -110,8 +121,6 @@ public class BracketUI : MonoBehaviour
             {
                 Debug.LogError($"Bracket Row Prefab only has {fields.Length} text fields. Needed 6.");
             }
-
-            rank++;
         }
     }
 }

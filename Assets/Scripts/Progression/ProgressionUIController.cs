@@ -158,7 +158,9 @@ public class ProgressionUIController : MonoBehaviour
         int remaining = Mathf.Max(0, _seasonManager.TotalWeeks - _seasonManager.CurrentWeek);
         _hubWeekLabel.text = $"📅 Week: {_seasonManager.CurrentWeek}/{_seasonManager.TotalWeeks}";
 
-        _hubStandingLabel.text = $"🏆 Standing: {_seasonManager.PlayerRank}th Place";
+        string leagueRank = _seasonManager.PlayerLeagueRank;
+        _hubStandingLabel.text = $"🏆 Standing: {_seasonManager.PlayerRank}th Place"
+            + (string.IsNullOrEmpty(leagueRank) ? string.Empty : $" · {leagueRank} League");
         _hubMatchesLabel.text = _seasonManager.CanSimulateWeek
             ? $"🔁 Remaining Matches: {remaining}"
             : "🔁 Season complete";

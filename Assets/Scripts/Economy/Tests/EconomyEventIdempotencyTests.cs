@@ -5,10 +5,10 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
-/// <summary>Verifies imported game results can never award a wallet reward twice.</summary>
-public static class GameOutcomeRewardTests
+/// <summary>Verifies that a wallet reward with a stable event ID is applied at most once.</summary>
+public static class EconomyEventIdempotencyTests
 {
-    private const string TestPlayerId = "__game_outcome_reward_test__";
+    private const string TestPlayerId = "__economy_event_idempotency_test__";
     private static int _passed;
     private static int _failed;
     private static readonly List<string> Failures = new List<string>();
@@ -25,13 +25,13 @@ public static class GameOutcomeRewardTests
         _passed = 0;
         _failed = 0;
         Failures.Clear();
-        Debug.Log("===== GameOutcomeRewardTests: starting =====");
+        Debug.Log("===== EconomyEventIdempotencyTests: starting =====");
 
         var economy = new EconomyService { PublishWalletUpdatedEvents = false };
         economy.ResetWallet(TestPlayerId);
         try
         {
-            Test_ReplayingSameOutcomePaysOnce(economy);
+            Test_ReplayingSameEventPaysOnce(economy);
             Test_EmptyEventIdIsRejected(economy);
         }
         catch (Exception exception)
@@ -43,38 +43,34 @@ public static class GameOutcomeRewardTests
             economy.ResetWallet(TestPlayerId);
         }
 
-        Debug.Log($"===== GameOutcomeRewardTests: {_passed} passed, {_failed} failed =====");
+        Debug.Log($"===== EconomyEventIdempotencyTests: {_passed} passed, {_failed} failed =====");
         if (_failed > 0)
             Debug.Log("FAILURES:\n - " + string.Join("\n - ", Failures));
         return new TestSuiteRunResult(_passed, _failed, Failures);
     }
 
-    private static void Test_ReplayingSameOutcomePaysOnce(EconomyService economy)
+    private static void Test_ReplayingSameEventPaysOnce(EconomyService economy)
     {
-        var outcome = new GameOutcomeRecord
-        {
-            event_id = "season-1-week-1-player-game",
-            coin_reward = 250
-        };
-
-        bool firstAccepted = GameOutcomeRewardProcessor.TryApplyCoinReward(economy, outcome, TestPlayerId, out var firstApplied);
-        bool secondAccepted = GameOutcomeRewardProcessor.TryApplyCoinReward(economy, outcome, TestPlayerId, out var secondApplied);
+        const string eventId = "season-1-week-1-player-game";
+        bool firstAccepted = economy.TryAddCurrencyOnce(TestPlayerId, 250, 0, 0,
+            "game_outcome", eventId, out var firstApplied);
+        bool secondAccepted = economy.TryAddCurrencyOnce(TestPlayerId, 250, 0, 0,
+            "game_outcome", eventId, out var secondApplied);
         var wallet = economy.GetWallet(TestPlayerId, false);
         var transactions = economy.GetRecentTransactions(TestPlayerId, 20).ToList();
 
-        Assert(firstAccepted && firstApplied, "First import: applies the outcome reward");
+        Assert(firstAccepted && firstApplied, "First event: applies the wallet reward");
         Assert(secondAccepted && !secondApplied, "Replay: succeeds as a no-op instead of paying again");
         AssertEqual(250, wallet.coins, "Replay: wallet contains one reward only");
-        AssertEqual(1, transactions.Count(transaction => transaction.event_id == outcome.event_id),
+        AssertEqual(1, transactions.Count(transaction => transaction.event_id == eventId),
             "Replay: transaction ledger contains one event entry");
     }
 
     private static void Test_EmptyEventIdIsRejected(EconomyService economy)
     {
-        var outcome = new GameOutcomeRecord { event_id = "", coin_reward = 20 };
-        bool accepted = GameOutcomeRewardProcessor.TryApplyCoinReward(economy, outcome, TestPlayerId, out var applied);
-
-        Assert(!accepted && !applied, "Invalid event: empty event id cannot add coins");
+        bool accepted = economy.TryAddCurrencyOnce(TestPlayerId, 20, 0, 0,
+            "game_outcome", string.Empty, out var applied);
+        Assert(!accepted && !applied, "Invalid event: empty event ID cannot add coins");
     }
 
     private static void Assert(bool condition, string message)
@@ -82,13 +78,13 @@ public static class GameOutcomeRewardTests
         if (condition)
         {
             _passed++;
-            Debug.Log("[GameOutcomeRewardTests] PASS: " + message);
+            Debug.Log("[EconomyEventIdempotencyTests] PASS: " + message);
             return;
         }
 
         _failed++;
         Failures.Add(message);
-        Debug.LogError("[GameOutcomeRewardTests] FAIL: " + message);
+        Debug.LogError("[EconomyEventIdempotencyTests] FAIL: " + message);
     }
 
     private static void AssertEqual<T>(T expected, T actual, string message)
@@ -101,7 +97,7 @@ public static class GameOutcomeRewardTests
     {
         _failed++;
         Failures.Add(message);
-        Debug.LogError("[GameOutcomeRewardTests] FAIL: " + message);
+        Debug.LogError("[EconomyEventIdempotencyTests] FAIL: " + message);
     }
 }
 #endif
